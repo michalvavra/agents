@@ -28,7 +28,9 @@
     ]
   },
   "dependencies": {
-    "@earendil-works/pi-schema": "^1.5.0"
+    "@earendil-works/pi-mcp": "^1.6.0",
+    "@earendil-works/pi-schema": "^1.5.0",
+    "proper-lockfile": "^4.1.2"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*",
