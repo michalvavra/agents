@@ -2,7 +2,7 @@
 
 ## Content grid with breakouts
 
-Use it wherever you would reach for a centered max-width container. One grid on the section replaces the `section > .container` wrapper pair, and any child can be content width, wider, or edge to edge. Put it on `main` for a page of flowing content, or on each section. It suits CMS content well, because an editor widens a block with one class and no extra wrapper.
+Use it as the container of every page, whether or not anything on it goes wider than the content. A centered `max-width` wrapper is the sign, such as `.container`, `.wrapper` or Tailwind's `mx-auto max-w-*`. One grid on the section replaces the `section > .container` wrapper pair and costs no more than it, and any child can be content width, wider, or edge to edge. Put it on `main` for a page of flowing content, or on each section. A band, a figure or a block that an editor later wants wider then takes one class, with no negative margin and no new wrapper.
 
 The container defines three nested widths with named grid lines:
 
@@ -39,6 +39,7 @@ Rules:
 - Every child must be placed. An unplaced child of the grid lands in the gutter track.
 - Every direct child is a grid item. Wrap a run of inline elements in one element.
 - Change a width by overriding `--content`, not by writing a new column template.
+- In a pass over existing CSS, replace each centered `max-width` wrapper with the grid, and keep the wrapper's width as `--content` on its section.
 
 In other systems: the column template goes wherever the project defines reusable styles. Where child selectors are not available, as in StyleX or Tailwind without a custom variant, each child sets its own `grid-column` to `content`, `breakout` or `full-width`.
 
@@ -162,6 +163,27 @@ Rules:
 
 - A layer later in the DOM paints on top. Use `z-index` only to change that order.
 - Keep `position: absolute` for a layer that must not affect the container's size.
+
+## Vertical centering with `align-content`
+
+Use it to center the contents of a hero, an empty state or a cover vertically as one group. The children stay in normal flow without a wrapper.
+
+```css
+.hero {
+  min-block-size: 60svh;
+  align-content: center;
+}
+```
+
+Rules:
+
+- Centering needs spare height. Use `min-block-size` when you set the height so the box can grow with the content.
+- This centers along the block axis only. To center the text horizontally too, add `text-align: center`.
+- To center one item between a header and a footer, use "Push one item away with an auto margin" (`spacing-and-shape.md`).
+- Replace flex or grid only when its sole job is vertical centering. Keep it if the layout also relies on `gap`, item sizing or horizontal alignment.
+- Remove a wrapper only if it exists solely to group the children for centering. Keep it if it also limits the line length, adds padding or serves another purpose.
+
+Support: Chrome 123, Firefox 125, Safari 17.4. `svh` in Chrome 108, Firefox 101, Safari 15.4.
 
 ## Safe alignment
 
