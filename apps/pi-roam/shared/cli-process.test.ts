@@ -127,6 +127,53 @@ it("asks with SIGTERM first, and forces what ignores it", { skip: posixOnly }, a
 	assert.deepEqual(await start(""), [null, "SIGKILL"]);
 });
 
+/** Starts a CLI that ends at once and leaves a process of its own, whose output is `stdout`; its id. */
+async function startLeavingProcess() {
+	const script = PARENT_SCRIPT.replace("setInterval(() => {}, 1000);\n", "child.unref();\n");
+	const child = spawnCliProcess(process.execPath, ["-e", script], { stdio: ["ignore", "pipe", "ignore"] });
+	assert.ok(child.stdout);
+	const exited = once(child, "exit");
+	const [printed] = await once(child.stdout, "data");
+	await exited;
+	return { child, left: Number(printed) };
+}
+
+it("signals nobody once the process has ended, whose id may be someone else's", { skip: posixOnly }, async (t) => {
+	const { child, left } = await startLeavingProcess();
+	const kill = t.mock.method(process, "kill");
+	killCliProcessTree(child);
+	killCliProcessTree(child, { signal: "SIGTERM", forceAfterMs: 1 });
+	await delay(50);
+	assert.equal(kill.mock.callCount(), 0);
+	kill.mock.restore();
+	killCliProcessTree(child, { afterExit: true });
+	await assertEnds(left);
+});
+
+it("forces what ignored SIGTERM as the process exits, and signals nobody later", { skip: posixOnly }, async (t) => {
+	const inner = `process.on("SIGTERM", () => {}); console.log(process.pid); setInterval(() => {}, 1000);`;
+	const script = `
+		require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(inner)}], { stdio: "inherit" });
+		setInterval(() => {}, 1000);
+	`;
+	const child = spawnCliProcess(process.execPath, ["-e", script], { stdio: ["ignore", "pipe", "ignore"] });
+	assert.ok(child.stdout);
+	const [printed] = await once(child.stdout, "data");
+	const kill = t.mock.method(process, "kill");
+	killCliProcessTree(child, { signal: "SIGTERM", forceAfterMs: 300 });
+	await once(child, "exit");
+	const both = [
+		[-child.pid!, "SIGTERM"],
+		[-child.pid!, "SIGKILL"],
+	];
+	const signals = () => kill.mock.calls.map(({ arguments: args }) => args);
+	assert.deepEqual(signals(), both, "forced at the exit");
+	await delay(400);
+	assert.deepEqual(signals(), both, "and not again when the time is up");
+	kill.mock.restore();
+	await assertEnds(Number(printed));
+});
+
 /** Arguments that break naive cmd.exe or PowerShell quoting. */
 const HARD_ARGUMENTS = [
 	"--status",

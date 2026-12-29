@@ -107,8 +107,13 @@ export function spawnCliProcess(command: string, args: readonly string[], option
 export type CliKillOptions = {
 	/** The first signal, by default SIGKILL. Windows has none: there the tree always ends at once. */
 	readonly signal?: NodeJS.Signals;
-	/** Sends SIGKILL this long after `signal`, to whatever is left. It doesn't keep this process running. */
+	/** Sends SIGKILL to whatever is left, this long after `signal` or once the process exits. Keeps nothing running. */
 	readonly forceAfterMs?: number;
+	/**
+	 * Also ends, with SIGKILL, what a process that has ended left running in its group (POSIX). Only for a moment when
+	 * the group's id is surely still its own: at the process's `exit`, or while something of its group is known to run.
+	 */
+	readonly afterExit?: boolean;
 };
 
 function signalProcessGroup(child: ChildProcess, signal: NodeJS.Signals): void {
@@ -120,22 +125,35 @@ function signalProcessGroup(child: ChildProcess, signal: NodeJS.Signals): void {
 	}
 }
 
-/** Ends a process of `spawnCliProcess` and everything it started, also what outlived it on POSIX. Never throws. */
+/**
+ * Ends a process of `spawnCliProcess` and everything it started. Never throws. Once the process has ended it does
+ * nothing, unless `afterExit` says so: the system may have given its id, and so its group's, to someone else.
+ */
 export function killCliProcessTree(child: ChildProcess, options: CliKillOptions = {}): void {
-	const { signal = "SIGKILL", forceAfterMs } = options;
+	const { signal = "SIGKILL", forceAfterMs, afterExit = false } = options;
 	if (child.pid === undefined) return;
+	const exited = child.exitCode !== null || child.signalCode !== null;
 	if (process.platform === "win32") {
-		// Windows gives an ended process's id to the next one soon.
-		if (child.exitCode !== null || child.signalCode !== null) return;
+		if (exited) return;
 		const killer = spawn("taskkill", ["/T", "/F", "/PID", String(child.pid)], { stdio: "ignore", windowsHide: true });
 		killer.on("error", () => child.kill());
 		killer.unref();
 		return;
 	}
-	signalProcessGroup(child, signal);
-	if (forceAfterMs !== undefined && signal !== "SIGKILL") {
-		setTimeout(() => signalProcessGroup(child, "SIGKILL"), forceAfterMs).unref();
+	if (exited) {
+		if (afterExit) signalProcessGroup(child, "SIGKILL");
+		return;
 	}
+	signalProcessGroup(child, signal);
+	if (forceAfterMs === undefined || signal === "SIGKILL") return;
+	// At the exit at the latest: what is left then can't be told from a stranger's group later.
+	const force = () => {
+		clearTimeout(timer);
+		child.off("exit", force);
+		signalProcessGroup(child, "SIGKILL");
+	};
+	const timer = setTimeout(force, forceAfterMs).unref();
+	child.once("exit", force);
 }
 
 /** How to run one command of a CLI. */
@@ -187,7 +205,8 @@ export async function runCliCommand(
 	let timedOut = false;
 	let grace: NodeJS.Timeout | undefined;
 	const kill = () => {
-		killCliProcessTree(child);
+		// The output is still open, so what holds it, and with it the group, outlived a command that has ended.
+		killCliProcessTree(child, { afterExit: true });
 		grace ??= setTimeout(() => {
 			child.stdout?.destroy();
 			child.stderr?.destroy();
