@@ -158,9 +158,10 @@ export class StreamTranslator {
 
 	#stop(reason: string | null | undefined): void {
 		const { stopReason, errorMessage } = stopReasonOf(reason);
-		this.#answer.rawStopReason = reason ?? undefined;
 		this.#answer.stopReason = stopReason;
-		this.#answer.errorMessage = errorMessage;
+		// Never set to `undefined`: Chord sends no state with such a field, and Pi shows an answer live.
+		if (reason) this.#answer.rawStopReason = reason;
+		if (errorMessage !== undefined) this.#answer.errorMessage = errorMessage;
 	}
 
 	/** Takes the counts `usage` has; the others stay. */

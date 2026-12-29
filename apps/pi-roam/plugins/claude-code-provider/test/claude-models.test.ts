@@ -4,7 +4,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { getPromptCacheTtlMs } from "@earendil-works/pi-ai";
-import { claudeCodeRouteOf, claudeModelOfRow, claudeModelsOfRows, fallbackClaudeModels } from "../claude-models.ts";
+import {
+	claudeCatalogRowOf,
+	claudeCodeRouteOf,
+	claudeModelOfRow,
+	claudeModelsOfRows,
+	fallbackClaudeModels,
+} from "../claude-models.ts";
 import { ANTHROPIC_MODELS } from "./claude-fixture.ts";
 
 const row = (value: string, resolvedModel?: string) => ({
@@ -77,6 +83,18 @@ describe("Claude Code's model definitions", () => {
 		assert.equal(future.id, "claude-future-1");
 		assert.equal(future.name, "future (Claude Code)");
 		assert.deepEqual(future.cost, { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
+	});
+
+	it("keep a model whose row has thinking fields of another type, as if they weren't there", () => {
+		const plain = { ...row("sonnet", "claude-sonnet-5"), newField: { any: "thing" } };
+		assert.deepEqual(claudeCatalogRowOf({ ...plain, ...OPUS_ROW }), { ...plain, ...OPUS_ROW });
+		for (const odd of [null, "yes", 1, [1]]) {
+			const fields = { supportsEffort: odd, supportedEffortLevels: odd, supportsAdaptiveThinking: odd };
+			assert.deepEqual(claudeCatalogRowOf({ ...plain, ...fields }), plain, JSON.stringify(odd));
+		}
+		for (const bad of [null, "sonnet", { value: "sonnet" }, { ...plain, value: 1 }, { ...plain, resolvedModel: 1 }]) {
+			assert.equal(claudeCatalogRowOf(bad), undefined, JSON.stringify(bad));
+		}
 	});
 
 	// D1: Pi keeps a cache warm by repeating the last request with `maxTokens: 1`, which no warm Claude Code process can

@@ -8,7 +8,7 @@ import type { TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { getBuiltinModels } from "@earendil-works/pi-ai/providers/all";
 import type { AnthropicModels } from "../claude-models.ts";
-import type { ClaudeTurnInput } from "../claude-process.ts";
+import type { ClaudeTurnInput, ClaudeTurnOutput } from "../claude-process.ts";
 import { ClaudeProcessPool } from "../claude-process-pool.ts";
 import type { NativeFrame } from "../native-protocol.ts";
 
@@ -27,6 +27,18 @@ export async function testFolder(t: TestContext): Promise<string> {
 	return folder;
 }
 
+/** Sets variables of this process, which a server facet reads, until the test ends. */
+export function setTestEnvironment(t: TestContext, values: Record<string, string>): void {
+	const before = Object.keys(values).map((name) => [name, process.env[name]] as const);
+	Object.assign(process.env, values);
+	t.after(() => {
+		for (const [name, value] of before) {
+			if (value === undefined) delete process.env[name];
+			else process.env[name] = value;
+		}
+	});
+}
+
 /** The fake CLI's command. Windows can't start a script by its first line, so there it is a `.cmd` in `folder`. */
 export async function fakeClaudeCommand(folder: string): Promise<string> {
 	if (process.platform !== "win32") return FAKE_SCRIPT;
@@ -35,9 +47,26 @@ export async function fakeClaudeCommand(folder: string): Promise<string> {
 	return shim;
 }
 
-/** A pool whose processes end with the test. */
-export function testPool(t: TestContext): ClaudeProcessPool {
-	const pool = new ClaudeProcessPool(INERT_MCP);
+/** Nobody listens there: a turn that asks without an upstream of the test's fails, and never reaches Anthropic. */
+const NO_UPSTREAM = "http://127.0.0.1:9";
+
+/** A pool that asks a test's upstream instead of Anthropic. */
+class TestPool extends ClaudeProcessPool {
+	readonly #upstreamUrl: string;
+
+	constructor(upstreamUrl: string) {
+		super(INERT_MCP);
+		this.#upstreamUrl = upstreamUrl;
+	}
+
+	override run(input: ClaudeTurnInput): Promise<ClaudeTurnOutput> {
+		return super.run({ upstreamUrl: this.#upstreamUrl, ...input });
+	}
+}
+
+/** A pool asking `upstreamUrl`, whose processes end with the test. */
+export function testPool(t: TestContext, upstreamUrl = NO_UPSTREAM): ClaudeProcessPool {
+	const pool = new TestPool(upstreamUrl);
 	t.after(() => pool.close());
 	return pool;
 }

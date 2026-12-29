@@ -29,6 +29,12 @@ import { ClaudeTurnRelay, type RelayTurn } from "./turn-relay.ts";
 /** How long a process lives, warm or not: its account, settings and prompt cache go stale. */
 const PROCESS_MAX_AGE_MS = 5 * 60 * 1000;
 
+/**
+ * The error of a turn whose process was closed under it, as by an apply of the plugin. The person didn't stop it, so Pi
+ * must try again: "connection closed" is what its retry logic knows.
+ */
+export const PROCESS_CLOSED_ERROR = "Claude Code connection closed: its process was ended before it answered";
+
 /** How long Claude Code may be silent within a turn. */
 const DEFAULT_TIMEOUT_MS = 180_000;
 
@@ -232,6 +238,8 @@ export class ClaudeProcess {
 		});
 		// A process that ended closes its input; its exit says why.
 		child.stdin?.on("error", () => {});
+		// What it started ends with it, and can't hold its output open, which `close` waits for.
+		child.once("exit", () => killCliProcessTree(child, { afterExit: true }));
 	}
 
 	/** Starts `command` by `plan` for `input`, its tools listed by the script at `inertMcpPath`. */
@@ -286,7 +294,8 @@ export class ClaudeProcess {
 
 	/** Whether the process can answer `input`, planned as `plan`, by its last frame alone. */
 	canContinue(input: ClaudeTurnInput, plan: ClaudeLaunchPlan): boolean {
-		const alive = this.#closing === undefined && this.#child.exitCode === null && this.#child.stdin?.writable;
+		const { exitCode, signalCode, stdin } = this.#child;
+		const alive = this.#closing === undefined && exitCode === null && signalCode === null && stdin?.writable;
 		if (!alive || this.expired || this.fingerprint !== plan.fingerprint) return false;
 		return this.#history !== undefined && historyDigest(input.frames.slice(0, -1)) === this.#history;
 	}
@@ -311,9 +320,11 @@ export class ClaudeProcess {
 	 */
 	async run(input: ClaudeTurnInput, continuation: boolean): Promise<ClaudeTurnOutput> {
 		input.signal?.throwIfAborted();
+		if (this.#closing !== undefined) throw new Error(PROCESS_CLOSED_ERROR);
 		this.#delivered = false;
 		this.#history = undefined;
 		let sawMessageStop = false;
+		let answered = false;
 		const deliver = (event: AnthropicStreamEvent) => {
 			this.#delivered = true;
 			if (event.type === "message_stop") sawMessageStop = true;
@@ -330,6 +341,7 @@ export class ClaudeProcess {
 		try {
 			const uuid = await this.#replay(continuation ? input.frames.slice(-1) : input.frames, input.signal);
 			const ended = await this.#awaitResult(uuid, turn, deliver, input.signal);
+			answered = true;
 			await this.#relay.settled();
 			input.signal?.throwIfAborted();
 			const outcome = turnOutcomeOf({
@@ -348,11 +360,15 @@ export class ClaudeProcess {
 				relay: {
 					upstreamRequests: Number(turn.used),
 					blockedRequests: turn.denied,
-					requestId: turn.requestId,
+					...(turn.requestId === undefined ? {} : { requestId: turn.requestId }),
 				},
 				initialSystemMessages: input.initialSystemMessages ?? capturedSystemMessages(turn.receivedBody),
 				rateLimit: ended.rateLimit,
 			};
+		} catch (error) {
+			// However it broke off, closing it was why. An outcome Claude Code still told stands: it may be about billing.
+			if (this.#closing === undefined || answered || input.signal?.aborted) throw error;
+			throw new Error(PROCESS_CLOSED_ERROR, { cause: error });
 		} finally {
 			input.signal?.removeEventListener("abort", abort);
 			this.#relay.finishTurn();

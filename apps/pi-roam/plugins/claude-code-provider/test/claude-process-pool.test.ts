@@ -1,11 +1,10 @@
-// Turns through real processes of the fake CLI: which ones a warm process answers, when one is ended, and how a failure
-// of Anthropic's reaches Pi. A line in the process log per process started says which process answered.
+// Turns through real processes of the fake CLI, which asks a stand-in for Anthropic through the relay, as the real one
+// does: which ones a warm process answers, when one is ended, and how a failure of Anthropic's reaches Pi. A line in the
+// process log per process started says which process answered.
 
 import assert from "node:assert/strict";
-import { once } from "node:events";
 import { readFile } from "node:fs/promises";
-import * as http from "node:http";
-import type { AddressInfo } from "node:net";
+import type * as http from "node:http";
 import { join } from "node:path";
 import { describe, it, type TestContext } from "node:test";
 import { type AssistantMessage, isRetryableAssistantError } from "@earendil-works/pi-ai";
@@ -20,6 +19,14 @@ import {
 	testPool,
 	userFrame,
 } from "./claude-fixture.ts";
+import {
+	type AnthropicAnswer,
+	fakeAnthropic,
+	loopbackServer,
+	plainAnswer,
+	requestText,
+	sseBody,
+} from "./fake-anthropic.ts";
 
 const ECHO = { type: "object", properties: { value: { type: "string" } } };
 const ECHO_TOOL: Partial<ClaudeTurnInput> = {
@@ -27,19 +34,35 @@ const ECHO_TOOL: Partial<ClaudeTurnInput> = {
 	extraBody: { tools: [{ name: "mcp__pi__echo", description: "Echo a value", input_schema: ECHO }] },
 };
 
-/** A pool over the fake CLI: `ask` runs a turn there, `started` says how many processes there were. */
-async function fakePool(t: TestContext) {
+/** Calls the echo tool when the newest user message says so; system messages may follow it. */
+const echoAnswer: AnthropicAnswer = (request, turn) => {
+	const asked = JSON.stringify(request.messages.findLast(({ role }) => role === "user")?.content).includes(
+		'"call-tool"',
+	);
+	if (!asked) return plainAnswer(request, turn);
+	return { type: "tool_use", id: "tool_fake", name: "mcp__pi__echo", input: { value: "test" } };
+};
+
+/**
+ * A pool over the fake CLI: `ask` runs a turn there, `started` says how many processes there were. Its Anthropic is a
+ * stand-in, whose `requests` are kept, or `upstreamUrl`.
+ */
+async function fakePool(t: TestContext, upstreamUrl?: string, answer: AnthropicAnswer = echoAnswer) {
+	const anthropic = await fakeAnthropic(t, answer);
 	const folder = await testFolder(t);
 	const command = await fakeClaudeCommand(folder);
 	const log = join(folder, "processes.log");
-	const pool = testPool(t);
+	const pool = testPool(t, upstreamUrl ?? anthropic.url);
 	const ask = (frames: ClaudeTurnInput["frames"], { env, ...rest }: Partial<ClaudeTurnInput> = {}) => {
 		const expected = { FAKE_EXPECTED_CWD: folder, FAKE_EXPECTED_PROMPT: "system", FAKE_PROCESS_LOG: log };
 		return pool.run(fakeTurn(command, frames, { cwd: folder, ...rest, env: { ...expected, ...env } }));
 	};
 	const started = async () => (await readFile(log, "utf8")).trim().split("\n").length;
-	return { pool, ask, started, command };
+	return { pool, ask, started, command, requests: anthropic.requests };
 }
+
+/** What a turn fails with when its process is closed under it. */
+const PROCESS_CLOSED = "Claude Code connection closed: its process was ended before it answered";
 
 /** The history after "one" was answered with `content`, and the next message. */
 const continued = (content: unknown[], next = "two") => [
@@ -50,8 +73,8 @@ const continued = (content: unknown[], next = "two") => [
 ];
 
 describe("the Claude Code process pool", () => {
-	it("answers a replayed history without an inherited API key", async (t) => {
-		const { ask, pool } = await fakePool(t);
+	it("answers a replayed history without an inherited API key, sending Anthropic Pi's history alone", async (t) => {
+		const { ask, pool, requests } = await fakePool(t);
 		const events: string[] = [];
 		const history = [answeredFrame("old"), assistantFrame([{ type: "text", text: "old reply" }]), userFrame("new")];
 		const output = await ask(history, {
@@ -60,7 +83,27 @@ describe("the Claude Code process pool", () => {
 		});
 		assert.deepEqual([output.message.id, output.message.stop_reason], ["m_fake", "end_turn"]);
 		assert.equal(output.usage.input_tokens, 3);
-		assert.deepEqual(output.relay, { upstreamRequests: 0, blockedRequests: 0, requestId: undefined });
+		assert.deepEqual(output.relay, { upstreamRequests: 1, blockedRequests: 0, requestId: "req_fake" });
+		// The environment message is Claude Code's own; its reminders are gone.
+		const marker = { cache_control: { type: "ephemeral", ttl: "1h" } };
+		const environment = { role: "system", content: "# Environment" };
+		const date = { role: "system", content: "Today's date is 2026-12-29." };
+		assert.deepEqual(
+			requests.map(({ messages }) => messages),
+			[
+				[
+					{ role: "user", content: [{ type: "text", text: "old" }] },
+					environment,
+					{ role: "assistant", content: [{ type: "text", text: "old reply" }] },
+					{ role: "user", content: [{ type: "text", text: "new" }] },
+					date,
+				],
+			],
+		);
+		assert.deepEqual(output.initialSystemMessages, [
+			environment,
+			{ role: "system", content: [{ type: "text", text: date.content, ...marker }] },
+		]);
 		assert.equal(events.at(-1), "message_stop");
 		assert.equal(pool.warmCount, 0, "a turn without a session keeps no process");
 	});
@@ -138,6 +181,16 @@ describe("the Claude Code process pool", () => {
 		assert.deepEqual([after.message.id, await started()], ["m_fake", 2]);
 	});
 
+	it("takes the answer Claude Code prints itself when no request went through the relay", async (t) => {
+		const { ask, started, requests } = await fakePool(t);
+		const session = { sessionId: "direct", env: { FAKE_TURN: "direct" } };
+		const first = await ask([userFrame("one")], session);
+		const second = await ask(continued(first.message.content), session);
+		assert.deepEqual([first.message.id, second.message.id, await started()], ["m_fake", "m_fake_2", 1]);
+		assert.deepEqual(second.relay, { upstreamRequests: 0, blockedRequests: 0 });
+		assert.equal(requests.length, 0);
+	});
+
 	it("skips an earlier message's late result", async (t) => {
 		const { ask, started } = await fakePool(t);
 		const session = { sessionId: "stale", env: { FAKE_STALE_RESULT: "foreign" } };
@@ -154,6 +207,16 @@ describe("the Claude Code process pool", () => {
 		assert.deepEqual([second.message.id, await started()], ["m_fake", 2]);
 	});
 
+	it("never sends a warm turn again once it reached Anthropic, which may have charged it", async (t) => {
+		const overloadedSecond: AnthropicAnswer = (request, turn) =>
+			turn === 1 ? plainAnswer(request, turn) : undefined;
+		const { ask, pool, started, requests } = await fakePool(t, undefined, overloadedSecond);
+		const session = { sessionId: "overloaded" };
+		const first = await ask([userFrame("one")], session);
+		await assert.rejects(ask(continued(first.message.content), session), { message: /server error \(status 529/u });
+		assert.deepEqual([requests.length, await started(), pool.warmCount], [2, 1, 0]);
+	});
+
 	it("ends a session's warm process alone, then every one, and takes no turn once closed", async (t) => {
 		const { ask, pool } = await fakePool(t);
 		for (const sessionId of ["first", "second"]) await ask([userFrame("one")], { sessionId });
@@ -162,7 +225,42 @@ describe("the Claude Code process pool", () => {
 		await pool.closeSessions();
 		assert.equal(pool.warmCount, 0);
 		await pool.close();
-		await assert.rejects(ask([userFrame("one")]), { message: "Claude Code's processes are closed" });
+		await assert.rejects(ask([userFrame("one")]), { message: PROCESS_CLOSED });
+	});
+
+	it("fails a turn it is closed under in words Pi retries, cold or warm, but not one the person stopped", async (t) => {
+		const failed = { role: "assistant", stopReason: "error", errorMessage: PROCESS_CLOSED } as AssistantMessage;
+		assert.equal(isRetryableAssistantError(failed), true);
+		for (const kind of ["cold", "warm"]) {
+			const reached = Promise.withResolvers<void>();
+			const held: AnthropicAnswer = async (request, turn) => {
+				if (turn === (kind === "cold" ? 1 : 2)) {
+					reached.resolve();
+					// Never answered while the case runs.
+					await new Promise<void>((resolve) => t.after(() => resolve()));
+				}
+				return plainAnswer(request, turn);
+			};
+			const { ask, pool } = await fakePool(t, undefined, held);
+			const session = { sessionId: "closed" };
+			const first = kind === "warm" ? await ask([userFrame("one")], session) : undefined;
+			const asked = ask(first ? continued(first.message.content) : [userFrame("one")], session);
+			const rejected = assert.rejects(asked, { message: PROCESS_CLOSED }, kind);
+			await reached.promise;
+			await pool.close();
+			await rejected;
+		}
+		const { ask, pool } = await fakePool(t);
+		const stop = new AbortController();
+		const reason = new Error("stopped by the person");
+		const stopped = ask([userFrame("one")], {
+			signal: stop.signal,
+			onEvent: () => {
+				stop.abort(reason);
+				void pool.close();
+			},
+		});
+		await assert.rejects(stopped, reason);
 	});
 
 	it("rejects with the signal's reason and keeps no process", async (t) => {
@@ -178,6 +276,7 @@ describe("the Claude Code process pool", () => {
 		assert.equal(pool.warmCount, 0);
 	});
 
+	// The fake prints its error without a request: Claude Code refused the message itself.
 	it("says why a process ended, what a missing login needs, and what a native error said", async (t) => {
 		const { ask, command } = await fakePool(t);
 		const failing = (env: Record<string, string>) => ask([userFrame("one")], { env });
@@ -188,6 +287,16 @@ describe("the Claude Code process pool", () => {
 		await assert.rejects(ask([userFrame("one")], { env: { PI_CLAUDE_CODE_COMMAND: `${command}-missing` } }), {
 			message: /^Claude Code is not installed\./u,
 		});
+	});
+
+	it("doesn't wait for a process Claude Code left behind", async (t) => {
+		const { ask, pool } = await fakePool(t);
+		const failed = ask([userFrame("one")], { env: { FAKE_TURN: "exitLeaving" }, sessionId: "left" });
+		// Its output stays open while the one left behind lives: this answer means that one was ended.
+		await assert.rejects(failed, {
+			message: "Claude Code exited before completing its response (exit 9: out of memory)",
+		});
+		assert.equal(pool.warmCount, 0);
 	});
 
 	it("asks for the login first, and passes its failure on instead of a login hint", async (t) => {
@@ -216,20 +325,8 @@ describe("the Claude Code process pool", () => {
 
 /** Runs a turn whose request `upstream` answers (none: nobody listens there); its error, and whether Pi retries it. */
 async function failingUpstreamTurn(t: TestContext, upstream?: http.RequestListener) {
-	const server = http.createServer(upstream);
-	server.listen(0, "127.0.0.1");
-	await once(server, "listening");
-	const { port } = server.address() as AddressInfo;
-	const close = async () => {
-		server.close();
-		await once(server, "close");
-	};
-	if (upstream === undefined) await close();
-	else t.after(close);
-	const { ask } = await fakePool(t);
-	const env = { FAKE_TURN: "upstream" };
-	const asked = ask([userFrame("hi")], { upstreamUrl: `http://127.0.0.1:${port}`, env });
-	const errorMessage = await asked.then(
+	const { ask } = await fakePool(t, upstream === undefined ? "http://127.0.0.1:9" : await loopbackServer(t, upstream));
+	const errorMessage = await ask([userFrame("hi")]).then(
 		() => assert.fail("expected the upstream failure to fail the turn"),
 		(error: Error) => error.message,
 	);
@@ -237,32 +334,27 @@ async function failingUpstreamTurn(t: TestContext, upstream?: http.RequestListen
 	return { message: errorMessage, retryable: isRetryableAssistantError(failed) };
 }
 
-async function readRequest(request: http.IncomingMessage): Promise<void> {
-	for await (const _chunk of request);
-}
-
 const START = {
 	type: "message_start",
 	message: { id: "m1", role: "assistant", content: [], usage: { input_tokens: 2, output_tokens: 0 } },
 };
-const sseEvent = (event: object) => `data: ${JSON.stringify(event)}\n\n`;
 
 describe("a turn Anthropic failed", () => {
 	it("is retryable when the stream dropped, and Claude Code's own retry is refused", async (t) => {
 		const { message, retryable } = await failingUpstreamTurn(t, async (request, response) => {
-			await readRequest(request);
+			await requestText(request);
 			response.writeHead(200, { "content-type": "text/event-stream" });
 			// Dropped only once the start is on its way.
-			response.write(sseEvent(START), () => response.socket?.destroy());
+			response.write(sseBody(START), () => response.socket?.destroy());
 		});
 		assert.match(message, /status 200, capture incomplete/u);
-		assert.match(message, /native retries denied 1/u);
+		assert.match(message, /native retries denied 2/u);
 		assert.equal(retryable, true);
 	});
 
 	it("is retryable when the connection was lost before a response", async (t) => {
 		const hangUp = await failingUpstreamTurn(t, async (request) => {
-			await readRequest(request);
+			await requestText(request);
 			request.socket.destroy();
 		});
 		assert.match(hangUp.message, /connection lost before a response \(status unknown.*Error: socket hang up/u);
@@ -276,13 +368,13 @@ describe("a turn Anthropic failed", () => {
 	it("is retryable for 5xx, not for 4xx", async (t) => {
 		// 529 (overloaded) is not in Pi's status list and may come without a body.
 		const overloaded = await failingUpstreamTurn(t, async (request, response) => {
-			await readRequest(request);
+			await requestText(request);
 			response.writeHead(529).end();
 		});
 		assert.match(overloaded.message, /upstream server error \(status 529/u);
 		assert.equal(overloaded.retryable, true);
 		const invalid = await failingUpstreamTurn(t, async (request, response) => {
-			await readRequest(request);
+			await requestText(request);
 			const error = { type: "invalid_request_error", message: "bad request" };
 			response.writeHead(400).end(JSON.stringify({ type: "error", error }));
 		});
@@ -296,9 +388,9 @@ describe("a turn Anthropic failed", () => {
 	it("is retryable for a passing error within the stream, not for others", async (t) => {
 		const streamError = (type: string, message: string) =>
 			failingUpstreamTurn(t, async (request, response) => {
-				await readRequest(request);
+				await requestText(request);
 				response.writeHead(200, { "content-type": "text/event-stream" });
-				response.end(sseEvent(START) + sseEvent({ type: "error", error: { type, message } }));
+				response.end(sseBody(START, { type: "error", error: { type, message } }));
 			});
 		const passing = await streamError("api_error", "Unable to complete this request right now. Please try again.");
 		assert.match(passing.message, /upstream server error \(status 200, capture incomplete/u);

@@ -20,20 +20,48 @@ export type ClaudeCodeRoute = Static<typeof ClaudeCodeRoute>;
 /** A pi-ai model definition with the route its requests take. */
 export type ClaudeCodeModel = Model<typeof CLAUDE_CODE_API_ID> & { readonly claudeCodeRoute: ClaudeCodeRoute };
 
-/** One row of Claude Code's own model catalog. It has more fields than these. */
-export const ClaudeCatalogRow = obj(
+/** What a row of Claude Code's own model catalog must have; it has more fields. */
+const RequiredRowFields = obj(
 	{
 		value: str(),
 		resolvedModel: opt(str()),
 		displayName: str(),
 		description: str(),
-		supportsEffort: opt(bool()),
-		supportedEffortLevels: opt(arr(str())),
-		supportsAdaptiveThinking: opt(bool()),
 	},
 	{ open: true },
 );
-export type ClaudeCatalogRow = Static<typeof ClaudeCatalogRow>;
+
+/** What a row may say about thinking, by field. */
+const ThinkingRowFields = {
+	supportsEffort: bool(),
+	supportedEffortLevels: arr(str()),
+	supportsAdaptiveThinking: bool(),
+};
+
+/** One row of Claude Code's own model catalog, as far as it is used. */
+export type ClaudeCatalogRow = Pick<
+	Static<typeof RequiredRowFields>,
+	"value" | "resolvedModel" | "displayName" | "description"
+> & {
+	readonly supportsEffort?: boolean;
+	readonly supportedEffortLevels?: readonly string[];
+	readonly supportsAdaptiveThinking?: boolean;
+};
+
+/**
+ * The CLI's `value` as a row; `undefined` when it names no model. A field about thinking of another type than expected
+ * counts as absent: the model stays, with the thinking pi-ai knows of it.
+ */
+export function claudeCatalogRowOf(value: unknown): ClaudeCatalogRow | undefined {
+	if (checkValue(RequiredRowFields, value) !== undefined) return undefined;
+	// Checked: an object with the required fields.
+	const row = { ...(value as Record<string, unknown>) };
+	for (const [name, schema] of Object.entries(ThinkingRowFields)) {
+		if (checkValue(schema, row[name]) !== undefined) delete row[name];
+	}
+	// What is left of the fields it names has their types.
+	return row as ClaudeCatalogRow;
+}
 
 /** pi-ai's Anthropic models by id: names, prices and limits Claude Code's rows lack. */
 export type AnthropicModels = ReadonlyMap<string, Model<Api>>;

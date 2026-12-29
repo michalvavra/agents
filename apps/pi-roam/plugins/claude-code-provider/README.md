@@ -17,7 +17,7 @@ Use a Claude Pro or Max subscription in Pi Roam through the official Claude Code
 
 Install the repository this plugin is in on Pi Roam's **Plugins** page, or with `pi-roam plugin install`. The plugin seeds **Claude Code** in Global. Its Settings show the CLI's version, path and login. Choose **Refresh models** after you install Claude Code or log in, then pick one of its models in a session's model picker.
 
-A refresh keeps the models you already have until the new list is there, also when it fails.
+A refresh keeps the models you already have until the new list is there, also when it fails. The last list is kept in Pi's cache folder for the next start, with your plan's name but not your account. Logging out removes it.
 
 Optional environment variables:
 

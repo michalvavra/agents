@@ -4,18 +4,33 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { existsSync, watch } from "node:fs";
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { describe, it, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
-import { BACKGROUND_CONTEXT as context, PluginError, until, withAbortSignal } from "@earendil-works/pi-roam/v1";
-import { ids, kindServer, modelProviderCases, refused, within } from "@earendil-works/pi-roam/v1/testing";
+import {
+	BACKGROUND_CONTEXT as context,
+	defineFacet,
+	PluginError,
+	until,
+	withAbortSignal,
+} from "@earendil-works/pi-roam/v1";
+import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
+import {
+	ids,
+	kindServer,
+	modelProviderCases,
+	refused,
+	serveConfigFiles,
+	standInConfig,
+	within,
+} from "@earendil-works/pi-roam/v1/testing";
 import { CLAUDE_MODEL_DEFINITIONS } from "../claude-provider.ts";
 import { ClaudeCodeProviderKind } from "../contract.ts";
 import { messages } from "../messages.ts";
 import { claudeCodeProviderPlugin } from "../plugin.ts";
 import claudeServer from "../server.ts";
-import { fakeClaudeCommand, testFolder } from "./claude-fixture.ts";
+import { fakeClaudeCommand, setTestEnvironment, testFolder } from "./claude-fixture.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const SESSION = ids.session("s1");
@@ -23,27 +38,37 @@ const SESSION = ids.session("s1");
 /** Why the fake CLI's failing discovery failed. */
 const WHY = "Claude Code model discovery failed: network down";
 
-/** Sets variables of this process, which the server facet reads, until the test ends. */
-function setEnvironment(t: TestContext, values: Record<string, string>): void {
-	const before = Object.keys(values).map((name) => [name, process.env[name]] as const);
-	Object.assign(process.env, values);
-	t.after(() => {
-		for (const [name, value] of before) {
-			if (value === undefined) delete process.env[name];
-			else process.env[name] = value;
-		}
-	});
+/** The kind server's own `pi.server`, as far as its kinds read it, with a cache folder, which the kit's has none of. */
+function cacheFolderServer(cacheDir: string) {
+	return {
+		// The base's name: the kit leaves its own out for it.
+		name: "pi.server",
+		facet: defineFacet((host) => {
+			serveConfigFiles(host);
+			const runtime = {
+				machine: { user: "ann", hostname: "test" },
+				home: "/",
+				config: standInConfig(),
+				modelCatalogOrigin: null,
+				runner: async () => undefined,
+				cacheDir,
+			};
+			// The rest is for a whole server.
+			host.serve(ServerRuntime, { compose: () => runtime as unknown as ServerRuntime });
+		}),
+	};
 }
 
-/** The provider on a server whose Claude Code is the fake one with `env`, its first refresh done. */
-async function claudeProviderServer(t: TestContext, env: Record<string, string> = {}) {
-	const folder = await testFolder(t);
+/** The provider on a server whose Claude Code is the fake one with `env`, its cache in `folder`. */
+async function claudeProviderServer(t: TestContext, env: Record<string, string> = {}, kept?: string) {
+	const folder = kept ?? (await testFolder(t));
 	const command = await fakeClaudeCommand(folder);
-	setEnvironment(t, { PI_CLAUDE_CODE_COMMAND: command, ...env });
+	setTestEnvironment(t, { PI_CLAUDE_CODE_COMMAND: command, ...env });
 	const server = await kindServer(
 		{ name: claudeCodeProviderPlugin.name, root: ROOT, server: claudeServer },
 		ClaudeCodeProviderKind,
 		context,
+		[cacheFolderServer(folder)],
 	);
 	t.after(() => server.close());
 	const maker = await server.person("Ann");
@@ -100,6 +125,7 @@ describe("the Claude Code provider", () => {
 				rows.map(({ model, name }) => [model, name]),
 				[
 					["claude-opus-5-5", "Claude Opus 5.5"],
+					["claude-opus-5-6", "Claude Opus 5.6"],
 					["claude-sonnet-5", "Claude Sonnet 5"],
 				],
 			);
@@ -153,7 +179,7 @@ describe("the Claude Code provider", () => {
 		await firstRefresh(server);
 		const { holding, maker, pi, provider, folder } = server;
 		const gate = join(folder, "gate");
-		setEnvironment(t, { FAKE_GATE: gate });
+		setTestEnvironment(t, { FAKE_GATE: gate });
 		await holding(maker, pi, provider, async (ref, ctx) => {
 			const before = ref.modelsRefreshedAt!.value;
 			const leaving = new AbortController();
@@ -180,7 +206,7 @@ describe("the Claude Code provider", () => {
 	it("keeps the models when a refresh fails, and says why (D2)", async (t) => {
 		const server = await claudeProviderServer(t);
 		await firstRefresh(server);
-		setEnvironment(t, { FAKE_DISCOVERY: "fail" });
+		setTestEnvironment(t, { FAKE_DISCOVERY: "fail" });
 		await server.holding(server.maker, server.pi, server.provider, async (ref, ctx) => {
 			const before = await until(ref.models!, ({ rows }) => rows.length > 0, within("the models", ctx));
 			await assert.rejects(ref.refreshModels!({}, ctx), (error: Error) => {
@@ -194,4 +220,49 @@ describe("the Claude Code provider", () => {
 			assert.equal(ref.info!.value.status, "signedIn");
 		});
 	});
+
+	it("starts with the list it had, ready for a turn, while the first check runs", async (t) => {
+		const before = await claudeProviderServer(t, { DISABLE_TELEMETRY: "1" });
+		await firstRefresh(before);
+		const read = (server: ProviderServer) =>
+			server.holding(server.maker, server.pi, server.provider, async (ref) => ({
+				models: ref.models!.value.rows,
+				refreshedAt: ref.modelsRefreshedAt!.value,
+				status: ref.cliStatus!.value,
+			}));
+		const listed = await read(before);
+		await before.close();
+
+		setTestEnvironment(t, { FAKE_GATE: join(before.folder, "never") });
+		const after = await claudeProviderServer(t, {}, before.folder);
+		const restored = await read(after);
+		assert.deepEqual(restored.models, listed.models);
+		assert.deepEqual(restored.refreshedAt, listed.refreshedAt);
+		const { loggedIn, subscription, plan } = restored.status;
+		assert.deepEqual([loggedIn, subscription, plan], [true, true, "Max"]);
+		const workspace = await after.workspace(SESSION);
+		const agent = { kind: "worker", session: SESSION } as const;
+		await after.holding(agent, workspace, after.provider, async (ref, ctx) => {
+			assert.ok(await ref.authorize!({}, ctx));
+		});
+	});
+
+	for (const [rule, env] of [
+		["a logout", { FAKE_STATUS: '{"loggedIn":false}' }],
+		["a missing CLI", { PI_CLAUDE_CODE_COMMAND: "/nowhere/claude" }],
+	] as const) {
+		it(`forgets the saved list with ${rule}`, async (t) => {
+			const status = JSON.stringify({ loggedIn: true, email: "ann@example.com" });
+			const server = await claudeProviderServer(t, { FAKE_STATUS: status });
+			await firstRefresh(server);
+			const file = join(server.folder, "michalvavra.claude-code-provider", "catalog.json");
+			assert.doesNotMatch(await readFile(file, "utf8"), /ann@example\.com/u, "no account in it");
+			setTestEnvironment(t, env);
+			await server.holding(server.maker, server.pi, server.provider, async (ref, ctx) => {
+				await ref.refreshModels!({}, ctx).catch(() => {});
+				await until(ref.models!, ({ rows }) => rows.length === 0, within("no models", ctx));
+			});
+			assert.equal(existsSync(file), false);
+		});
+	}
 });

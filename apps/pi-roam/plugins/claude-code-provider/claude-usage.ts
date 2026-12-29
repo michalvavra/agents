@@ -112,7 +112,10 @@ export async function readClaudeUsage(env: ClaudeEnvironment, signal?: AbortSign
 	if (!response.ok) throw new Error(`Anthropic's usage endpoint answered ${response.status}.`);
 	// Anthropic's answer: `parseClaudeUsage` checks each field it reads.
 	const windows = parseClaudeUsage((await response.json()) as ClaudeUsageBody);
-	return { plan: claudePlanName(check), account: check.account, windows };
+	const plan = claudePlanName(check);
+	const { account } = check;
+	// The overview is a state, and Chord sends none with an undefined field.
+	return { ...(plan === undefined ? {} : { plan }), ...(account === undefined ? {} : { account }), windows };
 }
 
 /** Claude's subscription in the usage plugin. */

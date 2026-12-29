@@ -22,7 +22,7 @@ const SAFETY_FLAGS = [
 	"DISABLE_ERROR_REPORTING",
 ] as const;
 
-const PUBLIC_MODELS = ["default", "sonnet"];
+const PUBLIC_MODELS = ["default", "sonnet", "opus"];
 
 /** Asks the fake CLI with `env` over an environment without privacy flags; the models and the environment it got. */
 async function discover(t: TestContext, env: Record<string, string> = {}) {

@@ -1,5 +1,5 @@
 // The Claude Code provider on a session's worker: the stream-json transport, over one pool of Claude Code processes that
-// opens and closes with the plugin.
+// ends with this facet.
 
 import { pluginFile } from "@earendil-works/chord/plugins";
 import { contribute, defineFacet } from "@earendil-works/pi-roam/v1";
@@ -13,21 +13,25 @@ import { claudeCodeProviderPlugin } from "./plugin.ts";
 
 export default defineFacet((host, self) => {
 	thingHarness(self, ClaudeCodeProviderKind);
+	// A pool starts nothing until its first turn, so the facet may make it; the object below ends what it started.
+	const pool = new ClaudeProcessPool(pluginFile("inert-mcp.mjs"));
+	// The facet's own entry, not the object's: an apply swaps it for the new code's at once. The object's would be gone
+	// while the object restarts, and Pi ends a turn it asks again in that moment for good: "Model not available".
+	self.contribute(ModelProviderCode, [
+		{ kind: ClaudeCodeProviderKind.name, load: async () => createClaudeStreamProvider(pool) },
+	]);
 	contribute(host, claudeCodeProviderPlugin.id("transport"), (object) => {
-		const pool = object.open(
-			async () => new ClaudeProcessPool(pluginFile("inert-mcp.mjs")),
-			(opened) => opened.close(),
-		);
+		// Its first step, which waits for nothing: only what is open is closed, and turns may come from now on.
 		object.open(
 			async () =>
 				registerSessionResourceCleanup((sessionId) => {
 					// Never rejects: the pool reports what it couldn't clean up.
-					void pool.value.closeSessions(sessionId);
+					void pool.closeSessions(sessionId);
 				}),
-			async (unregister) => unregister(),
+			async (unregister) => {
+				unregister();
+				await pool.close();
+			},
 		);
-		object.contribute(ModelProviderCode, [
-			{ kind: ClaudeCodeProviderKind.name, load: async () => createClaudeStreamProvider(pool.value) },
-		]);
 	});
 });

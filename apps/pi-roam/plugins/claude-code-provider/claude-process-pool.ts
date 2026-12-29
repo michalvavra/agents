@@ -11,6 +11,7 @@ import {
 	ClaudeProcess,
 	type ClaudeTurnInput,
 	type ClaudeTurnOutput,
+	PROCESS_CLOSED_ERROR,
 	planClaudeLaunch,
 } from "./claude-process.ts";
 import { CLAUDE_POWERSHELL_ENV } from "./own.ts";
@@ -82,7 +83,7 @@ export class ClaudeProcessPool {
 		});
 	}
 
-	/** Ends every process; no turn starts after it. */
+	/** Ends every process, a turn's too, which then fails in words Pi retries; no turn starts after it. */
 	async close(): Promise<void> {
 		this.#closed = true;
 		await this.#exclusive(async () => {
@@ -100,7 +101,7 @@ export class ClaudeProcessPool {
 
 	/** The process for `input`: its session's, when that can continue, else a new one. */
 	async #take(input: ClaudeTurnInput, plan: ClaudeLaunchPlan): Promise<TakenProcess> {
-		if (this.#closed) throw new Error("Claude Code's processes are closed");
+		if (this.#closed) throw new Error(PROCESS_CLOSED_ERROR);
 		const { sessionId } = input;
 		const own = sessionId === undefined ? undefined : this.#sessions.get(sessionId);
 		if (own !== undefined && !own.busy) {

@@ -7,6 +7,7 @@ import type { TranscriptContext } from "@earendil-works/pi-ai";
 import { claudeCodeRouteOf, claudeModelOfRow, fallbackClaudeModels } from "../claude-models.ts";
 import { claudeExtraBody, createClaudeStreamProvider, streamClaudeTurn } from "../claude-stream.ts";
 import { ANTHROPIC_MODELS, fakeClaudeCommand, testFolder, testPool } from "./claude-fixture.ts";
+import { type AnthropicRequest, fakeAnthropic, plainAnswer } from "./fake-anthropic.ts";
 
 const MODELS = new Map(fallbackClaudeModels(ANTHROPIC_MODELS).map((model) => [model.id, model]));
 const OPUS = MODELS.get("claude-opus-5-5")!;
@@ -28,19 +29,30 @@ function probeContext(name: string): TranscriptContext {
 
 describe("a streamed turn", () => {
 	const longName = "mcp__cloudflare_builds__workers_builds_get_build_logs";
-	for (const [rule, declared, turn, expected] of [
+	for (const [rule, declared, called, expected] of [
 		[
 			"passes unknown tool names through",
 			"mcp__datadog__aggregate_rum_events",
-			"unknownTool",
+			() => "mcp__pi__aggregate_rum_events",
 			"aggregate_rum_events",
 		],
-		["maps a discovered tool back to its Pi name", longName, "inventory", longName],
+		[
+			"maps a discovered tool back to its Pi name",
+			longName,
+			({ tools }: AnthropicRequest) => tools[0]!.name,
+			longName,
+		],
 	] as const) {
 		it(rule, async (t) => {
 			const command = await fakeClaudeCommand(await testFolder(t));
-			const stream = streamClaudeTurn(testPool(t), OPUS, probeContext(declared), {
-				env: { PI_CLAUDE_CODE_COMMAND: command, FAKE_TURN: turn },
+			const { url } = await fakeAnthropic(t, (request) => ({
+				type: "tool_use",
+				id: "tool_fake",
+				name: called(request),
+				input: { query: "*" },
+			}));
+			const stream = streamClaudeTurn(testPool(t, url), OPUS, probeContext(declared), {
+				env: { PI_CLAUDE_CODE_COMMAND: command },
 				cacheRetention: "none",
 			});
 			const events: string[] = [];
@@ -55,10 +67,44 @@ describe("a streamed turn", () => {
 			]);
 			assert.deepEqual(
 				message.diagnostics?.map(({ type }) => type),
-				["claude-code.native-assistant.v1", "claude-code.turn-relay"],
+				["claude-code.native-assistant.v1", "claude-code.turn-relay", "claude-code.rate-limit"],
 			);
 		});
 	}
+
+	it("sends the same prefix after a tool call and in a warm process, so the prompt cache hits", async (t) => {
+		const command = await fakeClaudeCommand(await testFolder(t));
+		const { url, requests } = await fakeAnthropic(t, (request, turn) =>
+			requests.length === 1
+				? { type: "tool_use", id: "tool_fake", name: request.tools[0]!.name, input: { query: "*" } }
+				: plainAnswer(request, turn),
+		);
+		const pool = testPool(t, url);
+		const { messages } = probeContext("probe");
+		const ask = async () => {
+			const options = { env: { PI_CLAUDE_CODE_COMMAND: command }, sessionId: "stable" };
+			// Read back from JSON, as a session's history is.
+			const context = JSON.parse(JSON.stringify({ messages })) as TranscriptContext;
+			const answer = await streamClaudeTurn(pool, OPUS, context, options).result();
+			assert.equal(answer.errorMessage, undefined);
+			messages.push(answer);
+			return answer;
+		};
+		await ask();
+		const content = [{ type: "text" as const, text: "found" }];
+		const result = { role: "toolResult" as const, toolCallId: "tool_fake", toolName: "probe", content };
+		messages.push({ ...result, isError: false, timestamp: 2 });
+		await ask();
+		messages.push({ role: "user", content: "Again", timestamp: 3 });
+		assert.equal((await ask()).responseId, "m_fake_2", "the warm process answered");
+
+		const withoutMarkers = ({ messages: sent }: AnthropicRequest): unknown[] =>
+			JSON.parse(JSON.stringify(sent, (key, value) => (key === "cache_control" ? undefined : value)));
+		const [first, second, third] = requests.map(withoutMarkers);
+		assert.deepEqual(second!.slice(0, first!.length), first);
+		assert.deepEqual(third!.slice(0, second!.length), second);
+		assert.equal(third!.length, second!.length + 2);
+	});
 
 	it("ends as an answer with an error for a model without a route", async (t) => {
 		const { claudeCodeRoute: _route, ...bare } = OPUS;

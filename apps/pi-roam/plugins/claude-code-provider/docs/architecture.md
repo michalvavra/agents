@@ -11,6 +11,8 @@ Pi Roam sends every Claude request through the official Claude Code CLI over its
 
 A refresh checks `claude auth status` and the version, then asks Claude Code for its model picker's rows. It is shared: a second caller joins the one under way, and a caller who leaves doesn't stop it. It ends with the catalog itself or after 60 seconds.
 
+The last list Claude Code gave is kept in Pi's cache folder (`saved-catalog.ts`), with the plan but not the account. After an apply or a restart the catalog starts from it, so a turn finds its model before the first check ends. A logout or a missing CLI forgets it.
+
 The built-in list is offered only while no list is held. A refresh under way, a failed one or an unreadable status keeps the models. A logout or a missing CLI takes them away.
 
 The definitions have no `promptCache` lifetimes. With them Pi Roam would keep caches warm by repeating the last request with `maxTokens: 1`. No warm process can continue that request, so it would end the one the next message needs.

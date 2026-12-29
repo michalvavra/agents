@@ -3,11 +3,10 @@
 
 import { once } from "node:events";
 import { createInterface } from "node:readline";
-import { checkValue } from "@earendil-works/pi-roam/v1";
 import { killCliProcessTree, spawnCliProcess } from "../../shared/cli-process.ts";
 import { CLAUDE_INSTALL_HINT, claudePowerShell, findClaudeCommand } from "./claude-cli.ts";
 import { type ClaudeEnvironment, claudeDiscoveryEnvironment } from "./claude-environment.ts";
-import { ClaudeCatalogRow } from "./claude-models.ts";
+import { type ClaudeCatalogRow, claudeCatalogRowOf } from "./claude-models.ts";
 
 /** How long the CLI may take to answer. */
 const DISCOVERY_TIMEOUT_MS = 20_000;
@@ -78,7 +77,7 @@ function catalogRowsOfLine(line: string): ClaudeCatalogRow[] | undefined {
 	if (answer?.request_id !== REQUEST_ID || answer.subtype !== "success") return undefined;
 	const rows = answer.response?.models;
 	if (!Array.isArray(rows)) return undefined;
-	return rows.filter((row): row is ClaudeCatalogRow => checkValue(ClaudeCatalogRow, row) === undefined);
+	return rows.flatMap((row) => claudeCatalogRowOf(row) ?? []);
 }
 
 /** The rows of the model catalog of the account Claude Code is logged in with. Rejects when it has none to give. */
@@ -104,6 +103,8 @@ export async function discoverClaudeCatalog(
 	// Rejects when the process couldn't start; handled below, after its output.
 	const exited = once(child, "exit") as Promise<[code: number | null]>;
 	exited.catch(() => {});
+	// What it started ends with it, and can't hold its output open.
+	child.once("exit", () => killCliProcessTree(child, { afterExit: true }));
 	let stderr = "";
 	child.stderr?.setEncoding("utf8").on("data", (chunk: string) => {
 		stderr = (stderr + chunk).slice(-QUOTED_STDERR_CHARS);
@@ -129,6 +130,6 @@ export async function discoverClaudeCatalog(
 		return rows;
 	} finally {
 		stopped.removeEventListener("abort", kill);
-		if (child.exitCode === null) kill();
+		kill();
 	}
 }

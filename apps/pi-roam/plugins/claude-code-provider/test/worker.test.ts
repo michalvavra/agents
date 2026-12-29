@@ -1,5 +1,6 @@
 // The worker facet as a Pi builds it: the provider it contributes answers through a process whose inert MCP server is
-// the plugin's own file, found from the built facet.
+// the plugin's own file, found from the built facet. A built facet asks Anthropic and nobody else, so the fake CLI prints
+// this answer itself, without a request; `claude.live.ts` runs the facet against the real one.
 
 import assert from "node:assert/strict";
 import { it } from "node:test";
@@ -29,7 +30,7 @@ it("contributes the kind's provider, whose turns list Pi's tools with the plugin
 	const answer = provider.streamSimple(
 		fallbackClaudeModels(ANTHROPIC_MODELS)[0]!,
 		{ messages } as unknown as TranscriptContext,
-		{ env: { PI_CLAUDE_CODE_COMMAND: command, FAKE_TURN: "inventory" } },
+		{ env: { PI_CLAUDE_CODE_COMMAND: command, FAKE_TURN: "direct" } },
 	);
 	const { content, errorMessage } = await answer.result();
 	assert.equal(errorMessage, undefined);

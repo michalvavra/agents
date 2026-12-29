@@ -1,7 +1,9 @@
 // The server's live Claude Code catalog: the CLI's status and the models it offers, one for the whole Pi. A refresh
 // asks for the status, then the models, and its state never takes a working model away because a refresh is under way
 // or failed (`nextCatalogState`). It is shared: whoever asks meanwhile waits for the same one, and it runs to its end
-// whether or not they still wait; only the catalog's own end or the deadline stops it.
+// whether or not they still wait; only the catalog's own end or the deadline stops it. Until the first refresh ends, the
+// catalog is the one listed last, from Pi's cache folder (`saved-catalog.ts`): a turn asked again after an apply needs
+// its model there.
 
 import {
 	type EpochMs,
@@ -17,14 +19,16 @@ import {
 	type Writable,
 } from "@earendil-works/pi-roam/v1";
 import { ModelCatalog, ModelId, ModelsRefreshedAt } from "@earendil-works/pi-roam/v1/providers";
-import { loadProvider } from "@earendil-works/pi-roam/v1/server";
+import { loadProvider, ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { ModelRows, modelDefinition, modelInfo, modelRows } from "@earendil-works/pi-roam/v1/server/providers";
+import type { JsonCacheFile } from "../../shared/json-cache-file.ts";
 import {
 	CLAUDE_INSTALL_HINT,
 	CLAUDE_LOGIN_HINT,
 	type ClaudeCliCheck,
 	checkClaudeCli,
 	claudePlanName,
+	findClaudeCommand,
 	readClaudeVersion,
 } from "./claude-cli.ts";
 import { discoverClaudeCatalog } from "./claude-discovery.ts";
@@ -37,6 +41,7 @@ import {
 import { ClaudeCodeCliStatus } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { claudeCodeProviderPlugin } from "./plugin.ts";
+import { type SavedClaudeCatalog, savedCatalogFile } from "./saved-catalog.ts";
 
 /** How long a whole refresh may take: its three CLI commands have 20 s each. */
 const REFRESH_DEADLINE_MS = 60_000;
@@ -92,6 +97,23 @@ export const INITIAL_CATALOG_STATE: ClaudeCatalogState = {
 	problem: undefined,
 };
 
+/**
+ * The state before the first check when the CLI, still at `command`, listed `saved` before: as ready as it was then, for
+ * a turn that can't wait for the check. Whose account it is, the check says.
+ */
+export function savedCatalogState(
+	command: string,
+	{ rows, refreshedAt, plan, planTier }: SavedClaudeCatalog,
+	anthropic: AnthropicModels,
+): ClaudeCatalogState {
+	return {
+		...INITIAL_CATALOG_STATE,
+		cli: { kind: "signedIn", command, plan, planTier },
+		models: claudeModelsOfRows(rows, anthropic),
+		refreshedAt: { kind: "refreshed", at: refreshedAt },
+	};
+}
+
 /** The state after `event`. Only a missing or logged-out CLI takes models away. */
 export function nextCatalogState(before: ClaudeCatalogState, event: ClaudeCatalogEvent): ClaudeCatalogState {
 	switch (event.kind) {
@@ -120,8 +142,18 @@ export function nextCatalogState(before: ClaudeCatalogState, event: ClaudeCatalo
 	}
 }
 
+/** `fields` without the undefined ones. Chord can't send a state whose field became `undefined`: a page would miss it. */
+function definedFields<T extends object>(fields: T): T {
+	// Only keys whose value reads as undefined go, which every such field's type allows to be absent.
+	return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)) as T;
+}
+
 /** The state as the kind's public CLI status. */
-export function cliStatusOf({ cli, version, problem }: ClaudeCatalogState): ClaudeCodeCliStatus {
+export function cliStatusOf(state: ClaudeCatalogState): ClaudeCodeCliStatus {
+	return definedFields(cliStatusFields(state));
+}
+
+function cliStatusFields({ cli, version, problem }: ClaudeCatalogState): ClaudeCodeCliStatus {
 	const unknownLogin = { checking: false, available: true, loggedIn: false, subscription: false };
 	switch (cli?.kind) {
 		case undefined:
@@ -172,14 +204,28 @@ async function loadAnthropicModels(): Promise<AnthropicModels> {
 /** The refreshes of one catalog object, one at a time; see the file's head. */
 class ClaudeCatalogRefresh {
 	readonly #state: Writable<ClaudeCatalogState>;
+	readonly #saved: JsonCacheFile<SavedClaudeCatalog>;
 	readonly #end = new AbortController();
 	#running: Promise<RefreshOutcome> | undefined;
 
 	/** Refreshes `state` until `ended`, the object's end: aborted before Chord drains its work, which a CLI would hold. */
-	constructor(state: Writable<ClaudeCatalogState>, ended: AbortSignal | undefined) {
+	constructor(
+		state: Writable<ClaudeCatalogState>,
+		saved: JsonCacheFile<SavedClaudeCatalog>,
+		ended: AbortSignal | undefined,
+	) {
 		this.#state = state;
-		if (ended?.aborted === true) this.close();
-		else ended?.addEventListener("abort", () => this.close(), { once: true });
+		this.#saved = saved;
+		if (ended?.aborted === true) this.#end.abort();
+		else ended?.addEventListener("abort", () => this.#end.abort(), { once: true });
+	}
+
+	/** Shows the catalog listed last, if the CLI is still there. Before the object goes live, so nobody sees none. */
+	async restore(): Promise<void> {
+		const saved = await this.#saved.read();
+		const command = saved === undefined ? undefined : await findClaudeCommand(process.env);
+		if (saved === undefined || command === undefined) return;
+		this.#state.set(savedCatalogState(command, saved, await loadAnthropicModels()));
 	}
 
 	/** Refreshes now, or joins the refresh under way. Takes no signal: no caller's leaving may stop the others' refresh. */
@@ -190,9 +236,10 @@ class ClaudeCatalogRefresh {
 		return this.#running;
 	}
 
-	/** Stops the refresh under way; nothing it still finds is shown. */
-	close(): void {
+	/** Stops the refresh under way and waits for its end; nothing it still finds is shown or saved. */
+	async close(): Promise<void> {
 		this.#end.abort();
+		await this.#running;
 	}
 
 	async #refresh(): Promise<RefreshOutcome> {
@@ -205,18 +252,33 @@ class ClaudeCatalogRefresh {
 					? undefined
 					: await readClaudeVersion(cli.command, process.env, signal);
 			const anthropic = await loadAnthropicModels();
+			// Saved before it is shown, here and below: once a refresh shows its end, it is over.
+			if (cli.kind === "missing" || cli.kind === "signedOut") await this.#save(undefined);
 			this.#show({ kind: "checked", cli, version, fallback: fallbackClaudeModels(anthropic) });
 			if (cli.kind === "missing") return { kind: "failed", reason: CLAUDE_INSTALL_HINT };
 			if (cli.kind === "unreadable") return { kind: "failed", reason: cli.detail };
 			if (cli.kind === "signedOut") return DONE;
-			const models = claudeModelsOfRows(await discoverClaudeCatalog(process.env, signal), anthropic);
-			this.#show({ kind: "listed", models, at: epochNow() });
+			const rows = await discoverClaudeCatalog(process.env, signal);
+			const at = epochNow();
+			const { plan, planTier } = cli;
+			await this.#save({ rows, refreshedAt: at, plan, planTier });
+			this.#show({ kind: "listed", models: claudeModelsOfRows(rows, anthropic), at });
 			return DONE;
 		} catch (error) {
 			const text = error instanceof Error ? error.message : String(error);
 			const reason = deadline.aborted ? `Claude Code didn't answer in ${REFRESH_DEADLINE_MS / 1000} s` : text;
 			this.#show({ kind: "failed", reason });
 			return { kind: "failed", reason };
+		}
+	}
+
+	/** Saves `catalog` for the next start; `undefined` forgets it. A failure costs only that start its models. */
+	async #save(catalog: SavedClaudeCatalog | undefined): Promise<void> {
+		if (this.#end.signal.aborted) return;
+		try {
+			await (catalog === undefined ? this.#saved.remove() : this.#saved.write(catalog));
+		} catch (error) {
+			reportError("claude-code-provider: the model list was not saved", error);
 		}
 	}
 
@@ -246,8 +308,13 @@ function refreshError(reason: string): PluginError {
 export function serveClaudeCatalog(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(ClaudeCatalog, (_params, self) => {
 		const state = self.writable<ClaudeCatalogState>(INITIAL_CATALOG_STATE);
+		const runtime = self.registry(ServerRuntime);
 		const refresh = self.open(
-			async (ctx) => new ClaudeCatalogRefresh(state, ctx.abortSignal),
+			async (ctx) => {
+				const opened = new ClaudeCatalogRefresh(state, savedCatalogFile(runtime.value.cacheDir), ctx.abortSignal);
+				await opened.restore();
+				return opened;
+			},
 			(opened) => opened.close(),
 		);
 		self.onLive(() => refresh.value.start());

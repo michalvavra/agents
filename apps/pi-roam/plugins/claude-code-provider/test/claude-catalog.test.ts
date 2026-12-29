@@ -92,6 +92,26 @@ describe("the CLI status shown", () => {
 		});
 	});
 
+	it("never has an undefined field, which Chord can't send", () => {
+		const signedIn: ClaudeCliCheck = {
+			kind: "signedIn",
+			command: "/bin/claude",
+			account: undefined,
+			plan: undefined,
+		};
+		const checks: ClaudeCliCheck[] = [
+			{ kind: "missing" },
+			{ kind: "signedOut", command: "/bin/claude" },
+			{ kind: "unreadable", detail: "boom" },
+			signedIn,
+		];
+		const states = checks.map((cli) => after({ kind: "checked", cli, fallback: FALLBACK }));
+		for (const state of [INITIAL_CATALOG_STATE, after(failed), ...states]) {
+			const undefinedFields = Object.entries(cliStatusOf(state)).filter(([, value]) => value === undefined);
+			assert.deepEqual(undefinedFields, [], state.cli?.kind);
+		}
+	});
+
 	it("is unreadable, not logged out, when the check failed or never ended", () => {
 		const broken = { ...NOT_LOGGED_IN, version: "2.1.358", path: "/bin/claude", detail: "boom", diagnostic: true };
 		assert.deepEqual(cliStatusOf(after(checked(BROKEN))), broken);

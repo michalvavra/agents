@@ -6,11 +6,14 @@
 - A refresh keeps the models offered until the new list is there, also when it fails.
 - A refresh finishes even when the person or page that asked for it is gone.
 - With a `CLAUDE_CONFIG_DIR` of its own and no credentials file there, the usage is no longer the default account's from the macOS keychain.
+- An open page hears the CLI's status after a start or an apply, instead of staying on "Checking Claude Code…".
+- After an apply or a restart, the models listed last are there at once, from Pi's cache folder. Before, only a few built-in ones were until Claude Code answered, so a turn on another model could end with "Model not available". A logout or a missing Claude Code forgets the list.
 - Settings say how to install a missing Claude Code instead of asking for a login, and offer Refresh models before a login too.
 
 ### Changed
 
 - The transport is rewritten in Pi Roam's style. Stored sessions, settings and model ids stay as they are.
+- An apply of the plugin, and turning it off, ends every Claude Code process it started. Before, only those kept for a next message ended, and the others finished their turn on the old code. Pi sends an interrupted turn again, to a new process. If it had reached Anthropic, it can count against the plan twice.
 - The README says which part reads Claude Code's credential: the usage figures.
 
 ## [0.3.3]

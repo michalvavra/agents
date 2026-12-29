@@ -123,7 +123,7 @@ async function answerTurn(
 		stream.push({ type: "start", partial: answer });
 		const output = await pool.run({ ...input, onEvent: (event) => translator.translate(event) });
 		translator.finish(output.message, output.usage, output.initialSystemMessages);
-		answer.providerThinkingLevel = options?.reasoning;
+		if (options?.reasoning) answer.providerThinkingLevel = options.reasoning;
 		answer.diagnostics = [
 			...(answer.diagnostics ?? []),
 			turnDiagnostic("claude-code.turn-relay", output.relay),
