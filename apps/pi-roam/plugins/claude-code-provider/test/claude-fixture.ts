@@ -1,0 +1,76 @@
+// What the tests share: the fake CLI as this system starts it, a folder and a pool that end with their test, pi-ai's
+// Anthropic models as the server passes them in, and frames written short.
+
+import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { TestContext } from "node:test";
+import { fileURLToPath } from "node:url";
+import { getBuiltinModels } from "@earendil-works/pi-ai/providers/all";
+import type { AnthropicModels } from "../claude-models.ts";
+import type { ClaudeTurnInput } from "../claude-process.ts";
+import { ClaudeProcessPool } from "../claude-process-pool.ts";
+import type { NativeFrame } from "../native-protocol.ts";
+
+const FAKE_SCRIPT = fileURLToPath(new URL("fake-claude.mjs", import.meta.url));
+const INERT_MCP = fileURLToPath(new URL("../inert-mcp.mjs", import.meta.url));
+
+/** pi-ai's Anthropic models by id. */
+export const ANTHROPIC_MODELS: AnthropicModels = new Map(
+	getBuiltinModels("anthropic").map((model) => [model.id, model]),
+);
+
+/** A folder of the test's own, removed after it. */
+export async function testFolder(t: TestContext): Promise<string> {
+	const folder = await realpath(await mkdtemp(join(tmpdir(), "pi claude test-")));
+	t.after(() => rm(folder, { recursive: true, force: true }));
+	return folder;
+}
+
+/** The fake CLI's command. Windows can't start a script by its first line, so there it is a `.cmd` in `folder`. */
+export async function fakeClaudeCommand(folder: string): Promise<string> {
+	if (process.platform !== "win32") return FAKE_SCRIPT;
+	const shim = join(folder, "fake claude.cmd");
+	await writeFile(shim, `@ECHO off\r\n"${process.execPath}" "${FAKE_SCRIPT}" %*\r\n`);
+	return shim;
+}
+
+/** A pool whose processes end with the test. */
+export function testPool(t: TestContext): ClaudeProcessPool {
+	const pool = new ClaudeProcessPool(INERT_MCP);
+	t.after(() => pool.close());
+	return pool;
+}
+
+/** A turn of the fake CLI at `command` asking `frames`. */
+export function fakeTurn(
+	command: string,
+	frames: readonly NativeFrame[],
+	{ env, ...rest }: Partial<ClaudeTurnInput> = {},
+): ClaudeTurnInput {
+	return {
+		model: "sonnet",
+		frames,
+		systemPrompt: "system",
+		manifest: [],
+		extraBody: { tools: [] },
+		timeoutMs: 20_000,
+		...rest,
+		env: { PI_CLAUDE_CODE_COMMAND: command, ...env },
+	};
+}
+
+/** A user message to answer. */
+export function userFrame(text: string): NativeFrame {
+	return { type: "user", message: { role: "user", content: [{ type: "text", text }] } };
+}
+
+/** A user message that was answered. */
+export function answeredFrame(text: string): NativeFrame {
+	return { ...userFrame(text), shouldQuery: false };
+}
+
+/** The answer `content` as history. */
+export function assistantFrame(content: unknown[], model?: string): NativeFrame {
+	return { type: "assistant", message: { role: "assistant", content, ...(model ? { model } : {}) } };
+}

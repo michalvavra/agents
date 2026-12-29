@@ -1,3 +1,18 @@
+## [0.4.0]
+
+### Fixed
+
+- Keeping the prompt cache warm no longer ends the Claude Code process the next message would continue. The models have no prompt cache settings any more.
+- A refresh keeps the models offered until the new list is there, also when it fails.
+- A refresh finishes even when the person or page that asked for it is gone.
+- With a `CLAUDE_CONFIG_DIR` of its own and no credentials file there, the usage is no longer the default account's from the macOS keychain.
+- Settings say how to install a missing Claude Code instead of asking for a login, and offer Refresh models before a login too.
+
+### Changed
+
+- The transport is rewritten in Pi Roam's style. Stored sessions, settings and model ids stay as they are.
+- The README says which part reads Claude Code's credential: the usage figures.
+
 ## [0.3.3]
 
 ### Changed

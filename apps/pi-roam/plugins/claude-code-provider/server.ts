@@ -1,22 +1,16 @@
-// The Claude Code provider's server facet: its seeded kind, live CLI catalog, and model definitions.
+// The Claude Code provider's server facet: the live catalog, the seeded provider, its model definitions, and Claude's
+// subscription for the usage plugin.
 
-import "./claude-code-runtime.server.ts";
 import { defineFacet } from "@earendil-works/pi-roam/v1";
 import { ModelDefinitions } from "@earendil-works/pi-roam/v1/server/providers";
 import { SubscriptionSources } from "../usage/sources.ts";
-import { CLAUDE_CODE_MODEL_DEFINITIONS, serveClaudeCodeProvider } from "./claude-code-catalog.server.ts";
-import { readClaudeUsage } from "./claude-usage.ts";
+import { serveClaudeCatalog } from "./claude-catalog.ts";
+import { CLAUDE_MODEL_DEFINITIONS, serveClaudeProvider } from "./claude-provider.ts";
+import { CLAUDE_USAGE_SOURCE } from "./claude-usage.ts";
 
 export default defineFacet((host, self) => {
-	serveClaudeCodeProvider(host);
-	self.contribute(ModelDefinitions, [CLAUDE_CODE_MODEL_DEFINITIONS]);
-	self.contribute(SubscriptionSources, [
-		{
-			id: "claude-code",
-			title: "Claude Code",
-			manageUrl: "https://claude.ai/settings/usage",
-			billing: "subscription",
-			read: (ctx) => readClaudeUsage(process.env, ctx.abortSignal),
-		},
-	]);
+	serveClaudeCatalog(host);
+	serveClaudeProvider(host);
+	self.contribute(ModelDefinitions, [CLAUDE_MODEL_DEFINITIONS]);
+	self.contribute(SubscriptionSources, [CLAUDE_USAGE_SOURCE]);
 });

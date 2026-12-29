@@ -1,8 +1,9 @@
 // Claude's symbol, the Spark: `Claude Spark - Clay.svg` of Anthropic's press kit (https://www.anthropic.com/press-kit),
 // its path as it is there, centred in a square with the room Pi's icons keep. In the text colour instead of its clay.
+
 import styles from "./claude-symbol.module.css";
 
-/** Decorative: its name stands beside it. */
+/** Claude's symbol. Decorative: its name stands beside it. */
 export function ClaudeSymbol() {
 	return (
 		<svg aria-hidden="true" className={styles.symbol} viewBox="-11.75 -11.75 117.5 117.5">

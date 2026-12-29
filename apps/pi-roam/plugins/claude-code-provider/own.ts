@@ -1,18 +1,31 @@
-// Names and environment keys shared by the plugin's own facets and its copied Claude Code transport.
+// Names the plugin's own facets share: the provider's ids and the environment variables that choose a Claude Code
+// installation. Never part of the plugin's API.
 
-/** The pi-ai provider id used by Claude Code model definitions and the worker transport. */
+/** The pi-ai provider id of Claude Code's models. Stored in sessions: it never changes. */
 export const CLAUDE_CODE_PROVIDER_ID = "claude-code";
 
-/** The custom pi-ai API id implemented by the Claude Code stream-json transport. */
+/** The pi-ai API id of the stream-json transport. Stored in sessions: it never changes. */
 export const CLAUDE_CODE_API_ID = "claude-code-stream-json";
 
-/** The provider's explicit name in Settings and the model picker. */
+/** The provider's name in Settings and the model picker. */
 export const CLAUDE_CODE_PROVIDER_NAME = "Claude Code";
 
-/** The optional Claude Code CLI settings passed from the server to each session worker. */
-export const CLAUDE_CODE_ENV_NAMES = [
-	"PI_CLAUDE_CODE_COMMAND",
-	"PI_CLAUDE_CODE_CONFIG_DIR",
+/** The address of Claude Code's models: a process, not a server. */
+export const CLAUDE_CODE_BASE_URL = "process://claude-code";
+
+/** The Claude Code command: a name on `PATH` or a path; `claude` by default. */
+export const CLAUDE_COMMAND_ENV = "PI_CLAUDE_CODE_COMMAND";
+
+/** The configuration folder, handed to Claude Code as `CLAUDE_CONFIG_DIR`. */
+export const CLAUDE_CONFIG_DIR_ENV = "PI_CLAUDE_CODE_CONFIG_DIR";
+
+/** The PowerShell that runs a `.ps1` command on Windows. */
+export const CLAUDE_POWERSHELL_ENV = "PI_CLAUDE_CODE_POWERSHELL";
+
+/** The variables the server hands each session's worker, so both use the same installation. None is a credential. */
+export const CLAUDE_WORKER_ENV_NAMES = [
+	CLAUDE_COMMAND_ENV,
+	CLAUDE_CONFIG_DIR_ENV,
 	"CLAUDE_CONFIG_DIR",
-	"PI_CLAUDE_CODE_POWERSHELL",
+	CLAUDE_POWERSHELL_ENV,
 ] as const;

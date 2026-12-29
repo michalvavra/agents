@@ -1,153 +1,125 @@
-// Claude's subscription usage: the plan limits Anthropic's usage endpoint reports for Claude Code's own sign-in (what
-// `/usage` in Claude Code shows). The OAuth token is read from Claude Code's own credential store, used for that one
-// request, and never stored, logged or sent anywhere else.
+// Claude's subscription usage for the usage plugin: the plan limits Anthropic's usage endpoint reports for Claude
+// Code's own sign-in, what `/usage` shows in Claude Code. The OAuth token goes to that endpoint only.
 
-import { execFile } from "node:child_process";
-import { readFile } from "node:fs/promises";
-import { homedir } from "node:os";
-import { join } from "node:path";
 import type { EpochMs } from "@earendil-works/pi-roam/v1";
-import type { SubscriptionReading, UsageWindow } from "../usage/contract.ts";
-import { getClaudeCodeStatus } from "./claude-code/claude-code-cli.ts";
-import { planName } from "./claude-code-catalog.server.ts";
+import type { SubscriptionReading, SubscriptionSource, UsageWindow } from "../usage/sources.ts";
+import { checkClaudeCli, claudePlanName } from "./claude-cli.ts";
+import { readClaudeCredential } from "./claude-credentials.ts";
+import type { ClaudeEnvironment } from "./claude-environment.ts";
+import { CLAUDE_CODE_PROVIDER_ID, CLAUDE_CODE_PROVIDER_NAME } from "./own.ts";
 
 const USAGE_URL = "https://api.anthropic.com/api/oauth/usage";
+const USAGE_TIMEOUT_MS = 20_000;
 const FIVE_HOURS_MS = 5 * 60 * 60 * 1000;
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
-const CREDENTIALS_ITEM = "Claude Code-credentials";
 
-type Credentials = { readonly accessToken?: unknown; readonly expiresAt?: unknown };
-type Limit = {
+/** An entry of the answer's `limits`. Fields are unknown until read: the endpoint is undocumented. */
+type ReportedLimit = {
 	readonly kind?: unknown;
 	readonly group?: unknown;
 	readonly percent?: unknown;
 	readonly percent_precise?: unknown;
 	readonly resets_at?: unknown;
-	readonly scope?: { readonly model?: { readonly display_name?: unknown } } | null;
-};
-type UsageBody = {
-	readonly limits?: unknown;
-	readonly five_hour?: { readonly utilization?: unknown; readonly resets_at?: unknown } | null;
-	readonly seven_day?: { readonly utilization?: unknown; readonly resets_at?: unknown } | null;
-	readonly seven_day_sonnet?: { readonly utilization?: unknown; readonly resets_at?: unknown } | null;
-	readonly seven_day_opus?: { readonly utilization?: unknown; readonly resets_at?: unknown } | null;
+	readonly scope?: { readonly model?: { readonly display_name?: unknown } | null } | null;
 };
 
-/** Claude Code's OAuth credential: `~/.claude/.credentials.json` (or `CLAUDE_CONFIG_DIR`), else the macOS keychain. */
-async function claudeCredentials(
-	env: Record<string, string | undefined>,
-	signal?: AbortSignal,
-): Promise<Credentials | undefined> {
-	const dir = env.PI_CLAUDE_CODE_CONFIG_DIR || env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
-	const fromFile = await readFile(join(dir, ".credentials.json"), "utf8").catch(() => undefined);
-	const text = fromFile ?? (process.platform === "darwin" ? await fromKeychain(signal) : undefined);
-	if (text === undefined) return undefined;
-	try {
-		const parsed = JSON.parse(text) as { claudeAiOauth?: Credentials };
-		return parsed.claudeAiOauth;
-	} catch {
-		return undefined;
-	}
+/** One of the answer's older, fixed windows. */
+type FixedWindow = { readonly utilization?: unknown; readonly resets_at?: unknown } | null;
+
+/** The endpoint's answer, as far as it is read. */
+export type ClaudeUsageBody = {
+	readonly limits?: unknown;
+	readonly five_hour?: FixedWindow;
+	readonly seven_day?: FixedWindow;
+	readonly seven_day_sonnet?: FixedWindow;
+	readonly seven_day_opus?: FixedWindow;
+};
+
+/** The fixed windows, with the ids they always had. */
+const FIXED_WINDOWS = [
+	{ field: "five_hour", id: "5h:claude", name: "Claude", period: "5h", windowMs: FIVE_HOURS_MS },
+	{ field: "seven_day", id: "7d:claude", name: "Claude", period: "7d", windowMs: WEEK_MS },
+	{ field: "seven_day_sonnet", id: "7d:sonnet", name: "Sonnet", period: "7d", windowMs: WEEK_MS },
+	{ field: "seven_day_opus", id: "7d:opus", name: "Opus", period: "7d", windowMs: WEEK_MS },
+] as const;
+
+const isUsedFigure = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+
+/** How much is used, within 0 to 100, and when it resets, when the answer says so. */
+function usedFigures(used: number, resetsAt: unknown): Pick<UsageWindow, "usedPercent" | "resetsAt"> {
+	const resets = typeof resetsAt === "string" ? Date.parse(resetsAt) : Number.NaN;
+	return {
+		usedPercent: Math.min(100, Math.max(0, used)),
+		// A parsed date is epoch milliseconds: the brand is made here.
+		...(Number.isFinite(resets) ? { resetsAt: resets as EpochMs } : {}),
+	};
 }
 
-function fromKeychain(signal?: AbortSignal): Promise<string | undefined> {
-	return new Promise((resolve) => {
-		execFile(
-			"security",
-			["find-generic-password", "-s", CREDENTIALS_ITEM, "-w"],
-			{ timeout: 10_000, signal },
-			(error, stdout) => resolve(error ? undefined : stdout),
-		);
+/** The length of a limit named `kind` in `group`; an unknown one has none. */
+function limitLength(kind: string, group: string): Pick<UsageWindow, "period" | "windowMs"> {
+	if (/session|five_hour|5h/u.test(kind) || group === "session" || group === "five_hour") {
+		return { period: "5h", windowMs: FIVE_HOURS_MS };
+	}
+	if (/weekly|seven_day|7d/u.test(kind) || group === "weekly") return { period: "7d", windowMs: WEEK_MS };
+	return { period: "limit" };
+}
+
+function windowOfLimit(limit: ReportedLimit, index: number): UsageWindow | undefined {
+	const used = typeof limit.percent_precise === "number" ? limit.percent_precise : limit.percent;
+	if (!isUsedFigure(used)) return undefined;
+	const kind = typeof limit.kind === "string" ? limit.kind : "limit";
+	const group = typeof limit.group === "string" ? limit.group : "";
+	const model = limit.scope?.model?.display_name;
+	const name = typeof model === "string" && model !== "" ? model : "Claude";
+	return { id: `${kind}:${name}:${index}`, name, ...limitLength(kind, group), ...usedFigures(used, limit.resets_at) };
+}
+
+/** The windows of the endpoint's answer: its `limits`, or the fixed windows of an answer without any. */
+export function parseClaudeUsage(body: ClaudeUsageBody): UsageWindow[] {
+	// Each entry's fields are checked as they are read.
+	const limits = Array.isArray(body.limits) ? (body.limits as (ReportedLimit | null)[]) : [];
+	const windows = limits.flatMap((limit, index) => (limit && windowOfLimit(limit, index)) ?? []);
+	if (windows.length > 0) return windows;
+	return FIXED_WINDOWS.flatMap(({ field, ...window }) => {
+		const reported = body[field];
+		if (!isUsedFigure(reported?.utilization)) return [];
+		return [{ ...window, ...usedFigures(reported.utilization, reported.resets_at) }];
 	});
 }
 
-function windowLength(kind: string, group: string, windowMs: number | undefined): number | undefined {
-	if (windowMs !== undefined) return windowMs;
-	if (/session|five_hour|5h/.test(kind) || group === "session" || group === "five_hour") return FIVE_HOURS_MS;
-	if (/weekly|seven_day|7d/.test(kind) || group === "weekly") return WEEK_MS;
-	return undefined;
-}
-
-function periodOf(ms: number | undefined, fallback: string): string {
-	if (ms === FIVE_HOURS_MS) return "5h";
-	if (ms === WEEK_MS) return "7d";
-	if (ms !== undefined) return `${Math.round(ms / 86_400_000)}d`;
-	return fallback;
-}
-
-/** Reads the usage endpoint's answer into the windows the overview shows. */
-export function parseClaudeUsage(body: UsageBody): UsageWindow[] {
-	const windows: UsageWindow[] = [];
-	const limits = Array.isArray(body.limits) ? (body.limits as Limit[]) : [];
-	for (const [index, limit] of limits.entries()) {
-		const used = typeof limit.percent_precise === "number" ? limit.percent_precise : limit.percent;
-		if (typeof used !== "number" || !Number.isFinite(used)) continue;
-		const kind = typeof limit.kind === "string" ? limit.kind : "limit";
-		const group = typeof limit.group === "string" ? limit.group : "";
-		const scoped = limit.scope?.model?.display_name;
-		const name = typeof scoped === "string" && scoped !== "" ? scoped : "Claude";
-		const windowMs = windowLength(kind, group, undefined);
-		const resets = typeof limit.resets_at === "string" ? Date.parse(limit.resets_at) : Number.NaN;
-		windows.push({
-			id: `${kind}:${name}:${index}`,
-			name,
-			period: periodOf(windowMs, group === "weekly" ? "7d" : "limit"),
-			usedPercent: Math.min(100, Math.max(0, used)),
-			...(Number.isFinite(resets) ? { resetsAt: resets as EpochMs } : {}),
-			...(windowMs === undefined ? {} : { windowMs }),
-		});
-	}
-	if (windows.length > 0) return windows;
-	const named: Array<[string, string, number, { utilization?: unknown; resets_at?: unknown } | null | undefined]> = [
-		["5h:claude", "Claude", FIVE_HOURS_MS, body.five_hour],
-		["7d:claude", "Claude", WEEK_MS, body.seven_day],
-		["7d:sonnet", "Sonnet", WEEK_MS, body.seven_day_sonnet],
-		["7d:opus", "Opus", WEEK_MS, body.seven_day_opus],
-	];
-	for (const [id, name, windowMs, limit] of named) {
-		if (typeof limit?.utilization !== "number" || !Number.isFinite(limit.utilization)) continue;
-		const resets = typeof limit.resets_at === "string" ? Date.parse(limit.resets_at) : Number.NaN;
-		windows.push({
-			id,
-			name,
-			period: periodOf(windowMs, "7d"),
-			usedPercent: Math.min(100, Math.max(0, limit.utilization)),
-			...(Number.isFinite(resets) ? { resetsAt: resets as EpochMs } : {}),
-			windowMs,
-		});
-	}
-	return windows;
-}
-
-/** Claude's usage for the account Claude Code is logged in with. */
-export async function readClaudeUsage(
-	env: Record<string, string | undefined> = process.env,
-	signal?: AbortSignal,
-): Promise<SubscriptionReading> {
-	const status = await getClaudeCodeStatus(env, signal);
-	if (!status.available) throw new Error("The Claude Code CLI (claude) was not found.");
-	if (!status.loggedIn) throw new Error("Claude Code is not signed in. Run `claude auth login`.");
-	const credentials = await claudeCredentials(env, signal);
-	if (typeof credentials?.accessToken !== "string") {
-		throw new Error("Claude Code's sign-in could not be read on this machine.");
-	}
-	if (typeof credentials.expiresAt === "number" && credentials.expiresAt <= Date.now()) {
+/** The usage of the account Claude Code is logged in with. Throws in words a person can act on, never with the token. */
+export async function readClaudeUsage(env: ClaudeEnvironment, signal?: AbortSignal): Promise<SubscriptionReading> {
+	const check = await checkClaudeCli(env, signal);
+	if (check.kind === "missing") throw new Error("The Claude Code CLI (claude) was not found.");
+	if (check.kind === "unreadable") throw new Error(check.detail);
+	if (check.kind === "signedOut") throw new Error("Claude Code is not signed in. Run `claude auth login`.");
+	const credential = await readClaudeCredential(env, signal);
+	if (credential === undefined) throw new Error("Claude Code's sign-in could not be read on this machine.");
+	if (credential.expiresAt !== undefined && credential.expiresAt <= Date.now()) {
 		throw new Error("Claude Code's sign-in has expired. Run `claude auth login`.");
 	}
+	const deadline = AbortSignal.timeout(USAGE_TIMEOUT_MS);
 	const response = await fetch(USAGE_URL, {
 		headers: {
-			authorization: `Bearer ${credentials.accessToken}`,
+			authorization: `Bearer ${credential.accessToken}`,
 			"anthropic-beta": "oauth-2025-04-20",
 			accept: "application/json",
 		},
+		// The token must not follow a redirect.
 		redirect: "error",
-		signal: AbortSignal.any([AbortSignal.timeout(20_000), ...(signal === undefined ? [] : [signal])]),
+		signal: signal === undefined ? deadline : AbortSignal.any([deadline, signal]),
 	});
 	if (!response.ok) throw new Error(`Anthropic's usage endpoint answered ${response.status}.`);
-	const windows = parseClaudeUsage((await response.json()) as UsageBody);
-	return {
-		plan: planName(status.planTier ?? status.plan),
-		account: status.account,
-		windows,
-	};
+	// Anthropic's answer: `parseClaudeUsage` checks each field it reads.
+	const windows = parseClaudeUsage((await response.json()) as ClaudeUsageBody);
+	return { plan: claudePlanName(check), account: check.account, windows };
 }
+
+/** Claude's subscription in the usage plugin. */
+export const CLAUDE_USAGE_SOURCE: SubscriptionSource = {
+	id: CLAUDE_CODE_PROVIDER_ID,
+	title: CLAUDE_CODE_PROVIDER_NAME,
+	manageUrl: "https://claude.ai/settings/usage",
+	billing: "subscription",
+	read: (ctx) => readClaudeUsage(process.env, ctx.abortSignal),
+};

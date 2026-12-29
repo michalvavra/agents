@@ -1,0 +1,299 @@
+// The local HTTP relay between a Claude Code process and Anthropic. Pi owns the agent loop, so each turn may send one
+// request: the relay forwards the first, rewritten with Pi's history, and refuses any other (Claude Code tries again on
+// its own after a tool call). It captures the answer before Claude Code interprets it. It listens on loopback only,
+// under a random path, and forwards to HTTPS, or to loopback in tests.
+
+import { randomBytes } from "node:crypto";
+import { once } from "node:events";
+import * as http from "node:http";
+import * as https from "node:https";
+import type { AddressInfo } from "node:net";
+import { AnthropicCapture } from "./anthropic-capture.ts";
+import type { AnthropicStreamEvent } from "./native-protocol.ts";
+
+/** Headers of one connection, not of the request: Node makes the upstream's own. */
+const STRIPPED_REQUEST_HEADERS = new Set([
+	"host",
+	"connection",
+	"content-length",
+	"transfer-encoding",
+	"proxy-authorization",
+	"proxy-connection",
+	"accept-encoding",
+]);
+
+const STRIPPED_RESPONSE_HEADERS = new Set(["connection", "transfer-encoding", "server", "date"]);
+
+/** The most kept of an error answer's body. */
+const ERROR_BODY_BYTES = 65_536;
+
+/** What a turn does with its one request. */
+export type RelayTurnOptions = {
+	readonly onEvent?: (event: AnthropicStreamEvent) => void;
+	readonly rewrite?: (body: Buffer) => Buffer;
+	/** Anthropic betas added to Claude Code's own. */
+	readonly betas?: readonly string[];
+};
+
+/** One turn's request through the relay: what became of it so far. */
+export class RelayTurn {
+	readonly options: RelayTurnOptions;
+	readonly capture: AnthropicCapture;
+	/** Its one request came. */
+	used = false;
+	/** How many more came, and were refused. */
+	denied = 0;
+	/** No request is taken any more. */
+	finished = false;
+	/** Anthropic's HTTP status. */
+	status: number | undefined;
+	requestId: string | undefined;
+	/** Why the relay itself failed. */
+	failure: string | undefined;
+	/** The connection to Anthropic failed before any status. */
+	upstreamFailed = false;
+	/** Claude Code's request, before the rewrite. */
+	receivedBody: Buffer | undefined;
+	/** The start of an answer that is no success. */
+	errorBody: Buffer = Buffer.alloc(0);
+
+	/** A turn no request came for yet. */
+	constructor(options: RelayTurnOptions) {
+		this.options = options;
+		this.capture = new AnthropicCapture(options.onEvent);
+	}
+
+	/** What Anthropic said went wrong; empty when it said nothing. */
+	errorText(): string {
+		if (this.capture.error !== undefined) return this.capture.error.text;
+		const text = this.errorBody.toString("utf8");
+		try {
+			// Anthropic's error body, or a proxy's page: the message is checked.
+			const payload = JSON.parse(text) as { error?: { message?: unknown } } | null;
+			return typeof payload?.error?.message === "string" ? payload.error.message : text;
+		} catch {
+			return text;
+		}
+	}
+}
+
+/**
+ * A relay failure in words, with what Node keeps outside `message`: a connection error's reason is its `code`, and an
+ * attempt at every address of a host fails with an `AggregateError` without a message.
+ */
+export function describeRelayFailure(error: unknown): string {
+	if (!(error instanceof Error)) return "UnknownError";
+	let text = error.message ? `${error.name}: ${error.message}` : error.name;
+	if ("code" in error && typeof error.code === "string" && !text.includes(error.code)) text += ` (${error.code})`;
+	if (error instanceof AggregateError && error.errors.length > 0) {
+		text += ` [${error.errors.map(describeRelayFailure).join("; ")}]`;
+	}
+	return text;
+}
+
+/** `address` as an upstream: HTTPS, or HTTP on this machine for tests. Throws for any other. */
+function checkedUpstream(address: string): URL {
+	const url = new URL(address);
+	const loopback = ["127.0.0.1", "[::1]", "localhost"].includes(url.hostname);
+	const secure = url.protocol === "https:" || (url.protocol === "http:" && loopback);
+	if (!secure || url.username || url.password || url.search || url.hash) {
+		throw new Error("Claude Code upstream must be HTTPS or a loopback HTTP fixture");
+	}
+	return url;
+}
+
+function keptHeaders(headers: http.IncomingHttpHeaders, stripped: ReadonlySet<string>): http.OutgoingHttpHeaders {
+	return Object.fromEntries(
+		Object.entries(headers).filter(([name, value]) => value !== undefined && !stripped.has(name)),
+	);
+}
+
+/** The `anthropic-beta` header `existing` with `added`, each once. */
+function mergedBetas(existing: string | string[] | undefined, added: readonly string[]): string {
+	const own = [existing ?? []].flat().flatMap((value) => value.split(","));
+	return [...new Set([...own.map((value) => value.trim()).filter(Boolean), ...added])].join(",");
+}
+
+async function readRequestBody(request: http.IncomingMessage): Promise<Buffer> {
+	const chunks: Buffer[] = [];
+	// A request without an encoding set gives Buffers.
+	for await (const chunk of request) chunks.push(chunk as Buffer);
+	return Buffer.concat(chunks);
+}
+
+/** Waits until `response` takes more; rejects when Claude Code is gone. */
+async function waitForDrain(response: http.ServerResponse): Promise<void> {
+	const settled = new AbortController();
+	const { signal } = settled;
+	try {
+		await Promise.race([
+			once(response, "drain", { signal }),
+			once(response, "close", { signal }).then(() => {
+				throw new Error("Claude Code disconnected from the turn relay");
+			}),
+		]);
+	} finally {
+		settled.abort();
+	}
+}
+
+/** One Claude Code process's relay, for all its turns, one at a time. */
+export class ClaudeTurnRelay {
+	readonly #upstream: URL;
+	readonly #path = `/turn/${randomBytes(32).toString("base64url")}`;
+	readonly #server: http.Server;
+	/** What the request under way holds open: destroyed when its turn ends. */
+	readonly #streams = new Set<{ destroy(error?: Error): unknown }>();
+	readonly #active = new Set<Promise<void>>();
+	#turn: RelayTurn | undefined;
+	#closed = false;
+
+	/** A relay to `upstream`; whoever waits for a turn bounds its time. Throws for an address it won't use. */
+	constructor(upstream: string) {
+		this.#upstream = checkedUpstream(upstream);
+		this.#server = http.createServer((request, response) => {
+			const handling = this.#handle(request, response).finally(() => this.#active.delete(handling));
+			this.#active.add(handling);
+		});
+	}
+
+	/** Listens; answers the address Claude Code takes as Anthropic's. */
+	async start(): Promise<string> {
+		this.#server.listen(0, "127.0.0.1");
+		// Rejects when the server can't listen.
+		await once(this.#server, "listening");
+		// A TCP server's address is no pipe's name.
+		const { port } = this.#server.address() as AddressInfo;
+		return `http://127.0.0.1:${port}${this.#path}`;
+	}
+
+	/** Lets one more request through, as part of the turn answered. */
+	beginTurn(options: RelayTurnOptions = {}): RelayTurn {
+		if (this.#closed) throw new Error("Claude Code turn relay is closed");
+		if (this.#active.size > 0) throw new Error("Claude Code turn relay still has an active request");
+		this.#turn = new RelayTurn(options);
+		return this.#turn;
+	}
+
+	/** Ends the current turn: its request is cut off, at Anthropic too, and none is taken until the next one. */
+	finishTurn(): void {
+		if (this.#turn === undefined || this.#turn.finished) return;
+		this.#turn.finished = true;
+		for (const stream of this.#streams) stream.destroy(new Error("Claude Code request aborted"));
+		this.#streams.clear();
+		this.#server.closeAllConnections();
+	}
+
+	/** Waits for the requests under way. */
+	async settled(): Promise<void> {
+		await Promise.allSettled(this.#active);
+	}
+
+	/** Ends the turn and stops listening. */
+	async close(): Promise<void> {
+		this.#closed = true;
+		this.finishTurn();
+		if (this.#server.listening) {
+			this.#server.close();
+			this.#server.closeAllConnections();
+			await once(this.#server, "close");
+		}
+		await this.settled();
+	}
+
+	async #handle(request: http.IncomingMessage, response: http.ServerResponse): Promise<void> {
+		const url = new URL(request.url ?? "/", "http://127.0.0.1");
+		// A page in a browser sends an origin; Claude Code doesn't.
+		if (request.method !== "POST" || url.pathname !== `${this.#path}/v1/messages` || request.headers.origin) {
+			response.writeHead(404).end();
+			return;
+		}
+		const turn = this.#turn;
+		if (turn === undefined || turn.finished || turn.used) {
+			if (turn !== undefined) turn.denied += 1;
+			const error = { type: "invalid_request_error", message: "PI_CLAUDE_CODE_TURN_RELAY_CONSUMED" };
+			response.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ type: "error", error }));
+			return;
+		}
+		turn.used = true;
+		this.#streams.add(request);
+		this.#streams.add(response);
+		try {
+			await this.#forward(turn, url.search, request, response);
+		} catch (error) {
+			turn.failure = describeRelayFailure(error);
+			if (response.headersSent) response.destroy();
+			else response.writeHead(turn.finished ? 499 : 502).end();
+		} finally {
+			this.#streams.delete(request);
+			this.#streams.delete(response);
+		}
+	}
+
+	/** Sends `turn`'s request on and its answer back, captured on the way. */
+	async #forward(
+		turn: RelayTurn,
+		search: string,
+		request: http.IncomingMessage,
+		response: http.ServerResponse,
+	): Promise<void> {
+		const { rewrite, betas = [] } = turn.options;
+		turn.receivedBody = await readRequestBody(request);
+		const body = rewrite === undefined ? turn.receivedBody : rewrite(turn.receivedBody);
+		if (turn.finished) return;
+
+		const headers = keptHeaders(request.headers, STRIPPED_REQUEST_HEADERS);
+		// The capture reads the stream as it comes.
+		headers["accept-encoding"] = "identity";
+		headers["content-length"] = body.length;
+		if (betas.length > 0) headers["anthropic-beta"] = mergedBetas(request.headers["anthropic-beta"], betas);
+		const transport = this.#upstream.protocol === "https:" ? https : http;
+		const upstreamRequest = transport.request({
+			protocol: this.#upstream.protocol,
+			hostname: this.#upstream.hostname.replace(/^\[|\]$/gu, ""),
+			port: this.#upstream.port || undefined,
+			method: "POST",
+			path: `${this.#upstream.pathname.replace(/\/$/u, "")}/v1/messages${search}`,
+			headers,
+		});
+		// Ending the turn destroys the request with an error, also when nobody waits for its answer any more.
+		upstreamRequest.on("error", () => {});
+		this.#streams.add(upstreamRequest);
+		try {
+			upstreamRequest.end(body);
+			// Rejects when the connection fails first; the event has one argument, the response.
+			const [upstreamResponse] = (await once(upstreamRequest, "response")) as [http.IncomingMessage];
+			this.#streams.add(upstreamResponse);
+			await this.#relayAnswer(turn, upstreamResponse, response);
+			this.#streams.delete(upstreamResponse);
+		} catch (error) {
+			turn.upstreamFailed = turn.status === undefined && !turn.finished;
+			throw error;
+		} finally {
+			this.#streams.delete(upstreamRequest);
+			upstreamRequest.destroy();
+		}
+	}
+
+	async #relayAnswer(
+		turn: RelayTurn,
+		upstreamResponse: http.IncomingMessage,
+		response: http.ServerResponse,
+	): Promise<void> {
+		const { statusCode = 502, headers } = upstreamResponse;
+		turn.status = statusCode;
+		turn.requestId = String(headers["request-id"] ?? headers["x-request-id"] ?? "") || undefined;
+		response.writeHead(statusCode, { ...keptHeaders(headers, STRIPPED_RESPONSE_HEADERS), connection: "close" });
+		for await (const data of upstreamResponse) {
+			// A response without an encoding set gives Buffers.
+			const chunk = data as Buffer;
+			if (statusCode === 200) turn.capture.feed(chunk);
+			else if (turn.errorBody.length < ERROR_BODY_BYTES) {
+				turn.errorBody = Buffer.concat([turn.errorBody, chunk]).subarray(0, ERROR_BODY_BYTES);
+			}
+			if (!response.write(chunk)) await waitForDrain(response);
+		}
+		if (statusCode === 200) turn.capture.finish();
+		response.end();
+	}
+}

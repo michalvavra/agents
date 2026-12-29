@@ -1,7 +1,7 @@
-// The maker of the plugin's names: each is `<name>.<short>` (writing-plugins.md, step 1). A module of its own that
-// imports nothing of the plugin's, so every file declaring a name imports it without a cycle.
+// The maker of the plugin's names, each `<name>.<short>`. It imports nothing of the plugin's, so every file declaring a
+// name imports it without a cycle.
 
 import { plugin } from "@earendil-works/pi-roam/v1";
 
-// The maker of the plugin's names.
+/** Makes every name the plugin declares. */
 export const claudeCodeProviderPlugin = plugin("michalvavra.claude-code-provider");

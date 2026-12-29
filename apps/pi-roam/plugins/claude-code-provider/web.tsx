@@ -1,4 +1,4 @@
-// The Claude Code provider's page facet: one configuration kind with CLI status and model Settings.
+// The Claude Code provider's page facet: a configuration kind with a status line and a Settings part, and no view.
 
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import { thingPage } from "@earendil-works/pi-roam/v1/web";

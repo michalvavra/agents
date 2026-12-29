@@ -1,0 +1,101 @@
+// The catalog's steps: which event offers, keeps or takes away models. Pure; a refresh of the served catalog is in
+// `claude-provider.test.ts`.
+
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { ids } from "@earendil-works/pi-roam/v1/testing";
+import {
+	type ClaudeCatalogEvent,
+	type ClaudeCatalogState,
+	cliStatusOf,
+	INITIAL_CATALOG_STATE,
+	nextCatalogState,
+} from "../claude-catalog.ts";
+import type { ClaudeCliCheck } from "../claude-cli.ts";
+import { claudeModelOfRow, fallbackClaudeModels } from "../claude-models.ts";
+import { ANTHROPIC_MODELS } from "./claude-fixture.ts";
+
+const FALLBACK = fallbackClaudeModels(ANTHROPIC_MODELS);
+const DISCOVERED = [
+	claudeModelOfRow({ value: "sonnet", displayName: "Sonnet", description: "Efficient" }, ANTHROPIC_MODELS),
+];
+const AT = ids.epochMs(1000);
+const SIGNED_IN: ClaudeCliCheck = { kind: "signedIn", command: "/bin/claude", account: "ann@example.com", plan: "max" };
+const BROKEN: ClaudeCliCheck = { kind: "unreadable", command: "/bin/claude", detail: "boom" };
+
+const checked = (cli: ClaudeCliCheck): ClaudeCatalogEvent => ({
+	kind: "checked",
+	cli,
+	version: "2.1.358",
+	fallback: FALLBACK,
+});
+const listed: ClaudeCatalogEvent = { kind: "listed", models: DISCOVERED, at: AT };
+const failed: ClaudeCatalogEvent = { kind: "failed", reason: "network down" };
+
+const after = (...events: ClaudeCatalogEvent[]): ClaudeCatalogState =>
+	events.reduce(nextCatalogState, INITIAL_CATALOG_STATE);
+
+const LISTED_STATE: ClaudeCatalogState = {
+	cli: SIGNED_IN,
+	version: "2.1.358",
+	models: DISCOVERED,
+	refreshedAt: { kind: "refreshed", at: AT },
+	problem: undefined,
+};
+
+describe("the catalog's next state", () => {
+	it("offers the fallback models once signed in, then the listed ones", () => {
+		assert.deepEqual(after(checked(SIGNED_IN)), {
+			...LISTED_STATE,
+			models: FALLBACK,
+			refreshedAt: { kind: "never" },
+		});
+		assert.deepEqual(after(checked(SIGNED_IN), listed), LISTED_STATE);
+	});
+
+	it("keeps the listed models during a refresh, when it fails, and when the status can't be read (D2)", () => {
+		assert.deepEqual(after(checked(SIGNED_IN), listed, checked(SIGNED_IN)), LISTED_STATE);
+		const failure = after(checked(SIGNED_IN), listed, checked(SIGNED_IN), failed);
+		assert.deepEqual(failure, { ...LISTED_STATE, problem: "network down" });
+		assert.deepEqual(nextCatalogState(failure, listed), LISTED_STATE, "the next list clears the problem");
+		assert.deepEqual(after(checked(SIGNED_IN), listed, checked(BROKEN)), { ...LISTED_STATE, cli: BROKEN });
+	});
+
+	it("keeps the fallback models when the first discovery fails", () => {
+		const { models, refreshedAt, problem } = after(checked(SIGNED_IN), failed);
+		assert.deepEqual([models, refreshedAt, problem], [FALLBACK, { kind: "never" }, "network down"]);
+	});
+
+	it("takes the models away once Claude Code is logged out or gone", () => {
+		for (const cli of [{ kind: "missing" }, { kind: "signedOut", command: "/bin/claude" }] as const) {
+			const { models, refreshedAt } = after(checked(SIGNED_IN), listed, checked(cli));
+			assert.deepEqual([models, refreshedAt], [[], { kind: "never" }], cli.kind);
+		}
+	});
+});
+
+describe("the CLI status shown", () => {
+	const NOT_LOGGED_IN = { checking: false, available: true, loggedIn: false, subscription: false };
+
+	it("is that of the last check", () => {
+		assert.deepEqual(cliStatusOf(INITIAL_CATALOG_STATE), { ...NOT_LOGGED_IN, checking: true, available: false });
+		assert.deepEqual(cliStatusOf(after(checked(SIGNED_IN), failed)), {
+			checking: false,
+			available: true,
+			loggedIn: true,
+			subscription: true,
+			version: "2.1.358",
+			path: "/bin/claude",
+			account: "ann@example.com",
+			plan: "Max",
+			detail: "network down",
+		});
+	});
+
+	it("is unreadable, not logged out, when the check failed or never ended", () => {
+		const broken = { ...NOT_LOGGED_IN, version: "2.1.358", path: "/bin/claude", detail: "boom", diagnostic: true };
+		assert.deepEqual(cliStatusOf(after(checked(BROKEN))), broken);
+		const { detail, diagnostic } = cliStatusOf(after(failed));
+		assert.deepEqual([detail, diagnostic], ["network down", true]);
+	});
+});
