@@ -158,23 +158,17 @@ Number footnotes in order of first reference and put the block last in `main`. A
 
 ## Code highlighting
 
-Use [`@pierre/highlights`](https://www.jsdelivr.com/package/npm/@pierre/highlights), pinned to `0.1.2`, with the `.min.js` files (jsDelivr minifies them on request). Use the version below by default; change it only on purpose. Mark code with `class="language-…"` and put this before `</body>`:
+Use [`@pierre/highlights`](https://www.jsdelivr.com/package/npm/@pierre/highlights), pinned to `0.7.0`, straight from jsDelivr. Don't write your own highlighter, build script or token colors. Change the version only on purpose. Mark code with `class="language-…"` and put this before `</body>`:
 
 ```html
 <script type="module">
-  const cdn = "https://cdn.jsdelivr.net/npm/@pierre/highlights@0.1.2/dist";
-  const { codeToHtml, isSupportedLanguage } = await import(`${cdn}/browser.min.js`);
-  const [{ default: light }, { default: dark }] = await Promise.all([
-    import(`${cdn}/themes/pierre-light.min.js`),
-    import(`${cdn}/themes/pierre-dark.min.js`),
-  ]);
+  import { codeToHtml, isSupportedLanguage, pierreDark, pierreLight } from "https://cdn.jsdelivr.net/npm/@pierre/highlights@0.7.0/dist/index.js";
   const decoder = new TextDecoder();
   for (const code of document.querySelectorAll('pre > code[class*="language-"]')) {
     const lang = code.className.match(/language-(\S+)/)[1];
     if (!isSupportedLanguage(lang)) continue;
-    const html = decoder.decode(codeToHtml(code.textContent, { lang, themes: { light, dark }, defaultColor: "light-dark()" }));
     const tpl = document.createElement("template");
-    tpl.innerHTML = html;
+    tpl.innerHTML = decoder.decode(codeToHtml(code.textContent, { lang, themes: { light: pierreLight, dark: pierreDark }, defaultColor: "light-dark()" }));
     code.innerHTML = tpl.content.querySelector("code").innerHTML;
   }
 </script>
