@@ -2,7 +2,7 @@
 
 - Source: https://github.com/EstebanForge/pi-roam-plugins (`packages/acp-core`, and `plugins/antigravity-provider/acp/adapter.ts`)
 - Commit: `2768dd10f3055f40bf1b198eb3db4e190081d536`
-- License: MIT; see `UPSTREAM-LICENSE`.
+- Author: [Esteban](https://github.com/EstebanForge). License: MIT; see `LICENSE`.
 
 The transport was rewritten to Pi Roam's style from that commit: flat files beside the plugin's own, one per concept, for this one CLI. Comparing it with upstream file by file no longer works. What came from there:
 

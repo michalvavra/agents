@@ -48,4 +48,4 @@ pnpm run test:live     # talks to the real CLIs, using quota
 
 ## Upstream and license
 
-The plugin is MIT, see `LICENSE`. Its ACP transport was rewritten from [`EstebanForge/pi-roam-plugins`](https://github.com/EstebanForge/pi-roam-plugins), also MIT, see `UPSTREAM-LICENSE`; `UPSTREAM.md` names the commit and what differs. The symbol is from [Google's press assets](https://antigravity.google/press).
+MIT, see `LICENSE`. The ACP transport was rewritten from [`EstebanForge/pi-roam-plugins`](https://github.com/EstebanForge/pi-roam-plugins) by Esteban, also MIT; `UPSTREAM.md` names the commit and what differs. The symbol is from [Google's press assets](https://antigravity.google/press).

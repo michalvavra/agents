@@ -61,4 +61,4 @@ How it works inside is in `docs/architecture.md`.
 
 ## Upstream and license
 
-The transport was rewritten in Pi Roam's style from [`earendil-works/pi-claude-code`](https://github.com/earendil-works/pi-claude-code), commit `53f46bb5f05ac97c01f077b5bc7b6bb765ce415f`. MIT license, in `LICENSE`. See `UPSTREAM.md`.
+The transport was rewritten in Pi Roam's style from [`earendil-works/pi-claude-code`](https://github.com/earendil-works/pi-claude-code), by Armin Ronacher, also MIT; `UPSTREAM.md` names the commit and what differs. License: MIT, see `LICENSE`.

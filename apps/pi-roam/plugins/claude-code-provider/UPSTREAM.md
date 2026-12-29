@@ -2,7 +2,7 @@
 
 - Source: https://github.com/earendil-works/pi-claude-code
 - Commit: `53f46bb5f05ac97c01f077b5bc7b6bb765ce415f`
-- License: MIT; see `LICENSE`.
+- Author: Armin Ronacher. License: MIT; see `LICENSE`.
 
 The plugin was rewritten to Pi Roam's style from that commit. No upstream file is left as it was, so an upstream change is ported by hand. This is where each upstream part went:
 
