@@ -17,7 +17,7 @@
  * from `before_agent_start`: a returned prompt replaces the whole prompt, sections included.
  *
  * Loaded with the package (see "pi" in package.json), or on its own:
- *   pi --extension agents/pi/extensions/rex
+ *   pi --extension apps/pi-coding-agent/extensions/rex
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";

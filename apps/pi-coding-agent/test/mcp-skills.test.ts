@@ -25,12 +25,12 @@ import {
 	SessionManager,
 } from "@earendil-works/pi-coding-agent";
 
-import { createMcpOAuthCredentialStore } from "../agents/pi/extensions/mcp-extended/mcp-oauth-credential-store.ts";
+import { createMcpOAuthCredentialStore } from "../extensions/mcp-extended/mcp-oauth-credential-store.ts";
 import {
 	listMcpSkillServers,
 	resolveMcpConfigValue,
 	type McpHttpServer,
-} from "../agents/pi/extensions/mcp-extended/mcp-server-config.ts";
+} from "../extensions/mcp-extended/mcp-server-config.ts";
 import {
 	addMcpSkillProvenance,
 	describeMcpSkillError,
@@ -39,9 +39,9 @@ import {
 	listMcpSkillLinkedFiles,
 	MCP_SKILLS_CAPABILITY,
 	resolveMcpSkillFileTarget,
-} from "../agents/pi/extensions/mcp-extended/mcp-skills.ts";
+} from "../extensions/mcp-extended/mcp-skills.ts";
 
-const extensionPath = join(dirname(fileURLToPath(import.meta.url)), "..", "agents", "pi", "extensions", "mcp-extended");
+const extensionPath = join(dirname(fileURLToPath(import.meta.url)), "..", "extensions", "mcp-extended");
 
 function tempDir(prefix: string): string {
 	return mkdtempSync(join(tmpdir(), prefix));

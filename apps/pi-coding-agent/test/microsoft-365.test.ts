@@ -14,14 +14,7 @@ import {
 	SessionManager,
 } from "@earendil-works/pi-coding-agent";
 
-const extensionPath = join(
-	dirname(fileURLToPath(import.meta.url)),
-	"..",
-	"agents",
-	"pi",
-	"extensions",
-	"microsoft-365.ts",
-);
+const extensionPath = join(dirname(fileURLToPath(import.meta.url)), "..", "extensions", "microsoft-365.ts");
 
 type Notification = { message: string; type?: "info" | "warning" | "error" };
 

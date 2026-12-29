@@ -1,7 +1,7 @@
 import { defineConfig } from "oxfmt";
 
 // Mirrors pi's biome formatter settings (https://github.com/earendil-works/pi/blob/main/biome.json).
-// Like pi, only TypeScript is formatted; skills and docs are copied from upstream authors as-is.
+// Skills, docs and YAML are left as their authors wrote them.
 export default defineConfig({
 	useTabs: true,
 	tabWidth: 3,
@@ -12,5 +12,5 @@ export default defineConfig({
 	arrowParens: "always",
 	bracketSpacing: true,
 	sortPackageJson: false,
-	ignorePatterns: ["archive/**", "**/*.{md,json,jsonc,yaml,yml,html,css}"],
+	ignorePatterns: ["archive/**", "skills/**", "**/*.{md,yaml,yml,html}"],
 });

@@ -1,0 +1,26 @@
+{
+	"plugins": ["typescript", "unicorn", "oxc", "react", "jsx-a11y"],
+	"categories": { "correctness": "error" },
+	"options": { "denyWarnings": true, "reportUnusedDisableDirectives": "error" },
+	"rules": {
+		"no-control-regex": "off",
+		"unicorn/no-useless-spread": "off",
+		"react/refs": "off",
+		"react/set-state-in-effect": "off",
+		"react/rules-of-hooks": "error"
+	},
+	"overrides": [
+		{
+			"files": ["**/plugins/**/*.{ts,tsx}"],
+			"rules": {
+				"typescript/no-explicit-any": "error",
+				"typescript/consistent-type-imports": "error"
+			}
+		},
+		{
+			"files": ["**/test/**"],
+			"rules": { "no-unsafe-optional-chaining": "off" }
+		}
+	],
+	"ignorePatterns": ["**/node_modules/**", "archive/**", "skills/**"]
+}

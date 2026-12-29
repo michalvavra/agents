@@ -14,7 +14,7 @@
  * Commands: `/mcp-extended` shows status; `/mcp-extended sync` syncs skills now and reloads.
  *
  * Usage:
- *   pi --extension agents/pi/extensions/mcp-extended
+ *   pi --extension apps/pi-coding-agent/extensions/mcp-extended
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";

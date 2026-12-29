@@ -7,9 +7,9 @@ Configuration for AI coding agents.
 - `AGENTS.md`: shared instructions, symlinked into every agent.
 - `skills/`: my own skills. `scripts/link-skills.sh` links each one into `~/.agents/skills` (Pi, Codex, OpenCode, fx) and `~/.claude/skills` (Claude Code).
 - `scripts/`: setup scripts.
-- `agents/pi/`: Pi extensions (`extensions/`) and prompt templates (`prompts/`).
+- `apps/pi-coding-agent/`: Pi extensions (`extensions/`) and prompt templates (`prompts/`).
 - `archive/`: retired skills and extensions, kept for reference and not loaded.
-- `tests/`: tests for the Pi extensions.
+- `apps/pi-coding-agent/test/`: tests for the Pi extensions.
 - Third-party skills are not tracked here. `~/.agents/skills` is managed by Vercel's [skills][skills] CLI: install with `npx skills add <source> -g`, update with `npx skills update -g` (installs are recorded in `~/.agents/.skill-lock.json`). The Plannotator installer and `rex skill setup` also install skills there.
 - Agent-specific skills stay in each agent's own skills directory (`~/.pi/agent/skills`, `~/.codex/skills`, `~/.claude/skills`, `~/.fx/skills`) and are not tracked here.
 
@@ -34,7 +34,7 @@ The script links each skill in `skills/` into `~/.agents/skills` and `~/.claude/
 
 ```bash
 ln -sf "$PWD/AGENTS.md" ~/.pi/agent/AGENTS.md
-ln -sfn "$PWD/agents/pi/prompts" ~/.pi/agent/prompts
+ln -sfn "$PWD/apps/pi-coding-agent/prompts" ~/.pi/agent/prompts
 ```
 
 This repository is a Pi package. Add it to `~/.pi/agent/settings.json` to load the extensions, replacing `<repo>` with the absolute path to this repository:
@@ -47,7 +47,7 @@ This repository is a Pi package. Add it to `~/.pi/agent/settings.json` to load t
 
 `"skills": []` skips the package's skills because Pi already reads them from `~/.agents/skills`; loading both produces name-collision warnings.
 
-Extensions in `agents/pi/extensions/`:
+Extensions in `apps/pi-coding-agent/extensions/`:
 
 - `cf-deploy-allowlist.ts`: blocks Cloudflare deployments unless allowed by `$XDG_CONFIG_HOME/pi-ext-cf-deploy-allowlist.json` (default `~/.config/pi-ext-cf-deploy-allowlist.json`). Create the policy file before enabling it: without one, the guard blocks many shell commands, not just deployments.
 - `filter-output.ts`: redacts secrets (API tokens, passwords, private keys, `.env` contents) from tool results.

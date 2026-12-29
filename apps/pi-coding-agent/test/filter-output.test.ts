@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import filterOutput, { redactText } from "../agents/pi/extensions/filter-output.ts";
+import filterOutput, { redactText } from "../extensions/filter-output.ts";
 
 const mewsToken = `zpka_${"a".repeat(32)}_${"b".repeat(8)}`;
 

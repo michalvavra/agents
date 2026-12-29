@@ -21,7 +21,7 @@ import {
 	type McpElicitationRequest,
 	type McpElicitationUi,
 	type PiMcpModule,
-} from "../agents/pi/extensions/mcp-extended/mcp-elicitation.ts";
+} from "../extensions/mcp-extended/mcp-elicitation.ts";
 
 /** A UI that answers each dialog from a script and records what it showed. */
 function scriptedUi(answers: Array<string | undefined>) {

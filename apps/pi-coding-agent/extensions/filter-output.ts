@@ -8,7 +8,7 @@
  * - the whole contents of sensitive files (.env, secrets.json, credentials, ...) read with `read`
  *
  * Usage:
- *   pi --extension agents/pi/extensions/filter-output.ts
+ *   pi --extension apps/pi-coding-agent/extensions/filter-output.ts
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";

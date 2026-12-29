@@ -1,7 +1,7 @@
 # Dependencies
 node_modules/
 
-# Lockfiles (regenerated on install)
+# npm's lockfile (this repository uses pnpm)
 package-lock.json
 
 # OS

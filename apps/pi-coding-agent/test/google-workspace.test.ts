@@ -14,14 +14,7 @@ import {
 	SessionManager,
 } from "@earendil-works/pi-coding-agent";
 
-const extensionPath = join(
-	dirname(fileURLToPath(import.meta.url)),
-	"..",
-	"agents",
-	"pi",
-	"extensions",
-	"google-workspace.ts",
-);
+const extensionPath = join(dirname(fileURLToPath(import.meta.url)), "..", "extensions", "google-workspace.ts");
 
 type Notification = { message: string; type?: "info" | "warning" | "error" };
 

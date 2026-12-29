@@ -10,7 +10,7 @@ import {
 	findsCloudflarePolicyMutation,
 	parseCloudflareDeploymentPolicy,
 	type CloudflareDeploymentPolicy,
-} from "../agents/pi/extensions/cf-deploy-allowlist.ts";
+} from "../extensions/cf-deploy-allowlist.ts";
 
 function makePolicy(workers: Readonly<Record<string, readonly string[]>>): CloudflareDeploymentPolicy {
 	const parsed = parseCloudflareDeploymentPolicy({ version: 1, workers });

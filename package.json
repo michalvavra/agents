@@ -1,43 +1,48 @@
 {
-  "name": "@michalvavra/agents",
-  "version": "0.1.0",
-  "description": "Custom agents extensions and skills.",
-  "type": "module",
-  "keywords": [
-    "pi-package",
-    "pi-extension",
-    "pi-skill"
-  ],
-  "license": "MIT-0",
-  "scripts": {
-    "test": "node --test tests/*.test.ts",
-    "format": "oxfmt",
-    "format:check": "oxfmt --check"
-  },
-  "files": [
-    "agents/**/*",
-    "skills/**/*",
-    "README.md"
-  ],
-  "pi": {
-    "extensions": [
-      "./agents/pi/extensions"
-    ],
-    "skills": [
-      "./skills"
-    ]
-  },
-  "dependencies": {
-    "@earendil-works/pi-mcp": "^1.6.0",
-    "@earendil-works/pi-schema": "^1.5.0",
-    "proper-lockfile": "^4.1.2"
-  },
-  "peerDependencies": {
-    "@earendil-works/pi-coding-agent": "*",
-    "@earendil-works/pi-ai": "*",
-    "@earendil-works/pi-tui": "*"
-  },
-  "devDependencies": {
-    "oxfmt": "0.72.0"
-  }
+	"name": "@michalvavra/agents",
+	"version": "0.1.0",
+	"description": "Custom agents extensions and skills.",
+	"type": "module",
+	"keywords": [
+		"pi-package",
+		"pi-extension",
+		"pi-skill"
+	],
+	"license": "MIT-0",
+	"packageManager": "pnpm@12.14.0",
+	"scripts": {
+		"test": "pnpm run test:coding-agent",
+		"test:coding-agent": "node --test apps/pi-coding-agent/test/*.test.ts",
+		"lint": "oxlint",
+		"format": "oxfmt",
+		"format:check": "oxfmt --check",
+		"check": "pnpm run lint && pnpm run format:check"
+	},
+	"files": [
+		"apps/pi-coding-agent/**/*",
+		"skills/**/*",
+		"README.md"
+	],
+	"pi": {
+		"extensions": [
+			"./apps/pi-coding-agent/extensions"
+		],
+		"skills": [
+			"./skills"
+		]
+	},
+	"dependencies": {
+		"@earendil-works/pi-mcp": "^1.6.0",
+		"@earendil-works/pi-schema": "^1.5.0",
+		"proper-lockfile": "^4.1.2"
+	},
+	"peerDependencies": {
+		"@earendil-works/pi-coding-agent": "*",
+		"@earendil-works/pi-ai": "*",
+		"@earendil-works/pi-tui": "*"
+	},
+	"devDependencies": {
+		"oxfmt": "0.85.0",
+		"oxlint": "1.100.0"
+	}
 }

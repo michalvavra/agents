@@ -14,7 +14,7 @@ import {
 	SessionManager,
 } from "@earendil-works/pi-coding-agent";
 
-const extensionPath = join(dirname(fileURLToPath(import.meta.url)), "..", "agents", "pi", "extensions", "save-md.ts");
+const extensionPath = join(dirname(fileURLToPath(import.meta.url)), "..", "extensions", "save-md.ts");
 
 function assistantMessage(markdown: string): AssistantMessage {
 	return {
