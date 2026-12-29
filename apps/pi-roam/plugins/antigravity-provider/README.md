@@ -43,7 +43,7 @@ pnpm exec oxlint plugins/antigravity-provider
 pnpm exec oxfmt plugins/antigravity-provider
 pnpm run check
 pnpm test
-AGY_LIVE=1 pnpm test   # also talks to the real agy, using quota
+pnpm run test:live     # talks to the real CLIs, using quota
 ```
 
 ## Upstream and license

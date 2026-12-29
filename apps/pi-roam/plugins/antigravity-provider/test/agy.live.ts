@@ -1,5 +1,5 @@
-// The real `agy` with this machine's login, using its quota: only with `AGY_LIVE=1`. It proves what the stand-in can't:
-// that each model family finds Pi Roam's tool, reads on in a long result agy saved, and sees an image.
+// The real `agy` with this machine's login, using its quota, so only `pnpm run test:live` runs it. It proves what the
+// stand-in can't: that each model family finds Pi Roam's tool, reads on in a long result agy saved, and sees an image.
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
@@ -11,7 +11,7 @@ import { type Messages, PIXEL, READ_TOOL, systemMessage, textOf, toolResult, use
 
 const MODELS = ["gemini-helium", "claude-sonnet-5-5", "gemini-pro-orchestrator"];
 
-describe("live", { skip: process.env.AGY_LIVE !== "1" }, () => {
+describe("the real agy", () => {
 	for (const id of MODELS) {
 		it(`${id} uses Pi Roam's tool and sees an image`, async (t) => {
 			const sessions = new AgySessions();

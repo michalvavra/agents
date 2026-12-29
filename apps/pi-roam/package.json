@@ -23,6 +23,7 @@
 	"scripts": {
 		"check": "tsc -p . && pi-roam plugin check . && node scripts/check-builds.ts .",
 		"test": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 \"plugins/*/test/*.test.ts\" \"shared/*.test.ts\"",
+		"test:live": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=300000 \"plugins/*/test/*.live.ts\"",
 		"test:page": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 --test-force-exit \"plugins/*/test/*.test.tsx\""
 	},
 	"peerDependencies": {

@@ -75,4 +75,4 @@ pnpm run test:page
 
 ## License
 
-MIT, see `LICENSE`. The sessions' breakdown and calendar were inspired by Armin Ronacher's work.
+MIT, see `LICENSE`.
