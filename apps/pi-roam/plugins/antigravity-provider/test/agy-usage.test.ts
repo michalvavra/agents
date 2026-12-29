@@ -1,49 +1,53 @@
-import assert from "node:assert/strict";
-import { test } from "node:test";
-import { groupName, parseAgyUsage } from "../antigravity/agy-usage.ts";
+// `agy usage --json` as the overview's windows: pure.
 
-test("reads agy usage's groups into windows of used percent, reset and length", () => {
-	const stdout = JSON.stringify({
-		status: "SUCCESS",
-		command: {
-			data: {
-				groups: [
-					{
-						name: "Gemini Models",
-						buckets: [
-							{
-								id: "gemini-weekly",
-								window: "weekly",
-								remaining_fraction: 0.98,
-								reset_time: "2027-01-05T16:50:22Z",
-							},
-							{ id: "gemini-5h", window: "5h", remaining_fraction: 0.9, reset_time: "2026-12-29T21:50:22Z" },
-						],
-					},
-					{
-						name: "Claude and GPT models",
-						buckets: [{ id: "3p-weekly", window: "weekly", remaining_fraction: 0.5 }],
-					},
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { parseAgyUsage, usageGroupName } from "../agy-usage.ts";
+
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+describe("agy's usage", () => {
+	it("reads groups into windows of used percent, reset and length", () => {
+		const weekly = { id: "gemini-weekly", window: "weekly", remaining_fraction: 0.75 };
+		const groups = [
+			{
+				name: "Gemini Models",
+				buckets: [
+					{ ...weekly, reset_time: "2027-01-05T16:50:22Z" },
+					{ window: "5h", remaining_fraction: 1.5 },
+					{ id: "unknown", window: "5h" },
 				],
 			},
-		},
+			{
+				name: "Claude and GPT models",
+				buckets: [{ id: "3p-monthly", window: "monthly", remaining_fraction: 0.5 }],
+			},
+		];
+		assert.deepEqual(parseAgyUsage(JSON.stringify({ status: "SUCCESS", command: { data: { groups } } })), [
+			{
+				id: "Gemini:gemini-weekly",
+				name: "Gemini",
+				period: "7d",
+				usedPercent: 25,
+				resetsAt: Date.parse("2027-01-05T16:50:22Z"),
+				windowMs: WEEK_MS,
+			},
+			{ id: "Gemini:5h", name: "Gemini", period: "5h", usedPercent: 0, windowMs: 5 * 60 * 60 * 1000 },
+			{ id: "Claude & GPT:3p-monthly", name: "Claude & GPT", period: "monthly", usedPercent: 50 },
+		]);
 	});
-	const windows = parseAgyUsage(stdout);
-	assert.deepEqual(
-		windows.map((w) => [w.id, w.name, w.period, Math.round(w.usedPercent * 10) / 10]),
-		[
-			["Gemini:gemini-weekly", "Gemini", "7d", 2],
-			["Gemini:gemini-5h", "Gemini", "5h", 10],
-			["Claude & GPT:3p-weekly", "Claude & GPT", "7d", 50],
-		],
-	);
-	assert.equal(windows[0]?.windowMs, 7 * 24 * 60 * 60 * 1000);
-	assert.equal(windows[0]?.resetsAt, Date.parse("2027-01-05T16:50:22Z"));
-	assert.equal(windows[2]?.resetsAt, undefined);
-	assert.equal(groupName("Gemini Models"), "Gemini");
-	assert.equal(groupName("Claude and GPT models"), "Claude & GPT");
-	assert.throws(
-		() => parseAgyUsage(JSON.stringify({ status: "ERROR", response: "quota service down" })),
-		/quota service down/,
-	);
+
+	it("names groups briefly", () => {
+		assert.deepEqual(["Gemini Models", "Claude and GPT models", "Other models"].map(usageGroupName), [
+			"Gemini",
+			"Claude & GPT",
+			"Other",
+		]);
+	});
+
+	it("fails with what agy said", () => {
+		const failed = JSON.stringify({ status: "ERROR", response: "quota service down" });
+		assert.throws(() => parseAgyUsage(failed), /^Error: quota service down$/);
+		assert.throws(() => parseAgyUsage("nothing"), /gave no JSON/);
+	});
 });

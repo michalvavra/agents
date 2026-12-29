@@ -20,7 +20,7 @@ export const ANTIGRAVITY_STATUS_READ = ["info", "cliStatus"] as const;
 /** What the provider's Settings part reads. */
 export const ANTIGRAVITY_SETTINGS_READ = ["info", "cliStatus", "models", "modelsRefreshedAt"] as const;
 
-/** The provider's CLI/login status under its name. */
+/** The provider's status under its name: whether its CLI is signed in. */
 export function AntigravityProviderStatus({
 	held,
 }: ThingSettingsProps<typeof AntigravityProviderKind, typeof ANTIGRAVITY_STATUS_READ>) {
@@ -35,7 +35,7 @@ export function AntigravityProviderStatus({
 	);
 }
 
-/** The provider's Settings part. */
+/** The provider's Settings part: its models, then the CLI, its account and what to do when it isn't ready. */
 export function AntigravityProviderSettings({
 	held,
 	readOnly,

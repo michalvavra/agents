@@ -1,0 +1,149 @@
+// One ACP session in an agy process of its own: its private home, its model and thinking level, the prompt under way
+// and what it uses. Closing it leaves nothing behind.
+
+import type { Api, Model, SimpleStreamOptions } from "@earendil-works/pi-roam/v1/worker";
+import { AcpClient, type AcpConfigOption, type AcpPromptResult } from "./acp-client.ts";
+import type { AcpUpdate } from "./acp-updates.ts";
+import { requireAgyCommand } from "./agy-cli.ts";
+import { type AgyHome, makeAgyHome } from "./agy-home.ts";
+import { decideAgyPermission } from "./agy-permissions.ts";
+import type { PromptBlock } from "./prompt-text.ts";
+import type { ToolRoute } from "./tool-bridge.ts";
+import { TurnUsage } from "./turn-usage.ts";
+
+/** The model a request asks for, and how: what a session is started with. */
+export type AgyModelRequest = {
+	readonly model: Model<Api>;
+	readonly options: Pick<SimpleStreamOptions, "env" | "reasoning" | "signal">;
+};
+
+/** agy's work on one prompt. It can outlast the stream call that sent it, while Pi Roam runs a tool. */
+export type AgyPrompt = {
+	readonly result: Promise<AcpPromptResult>;
+	/** Whether `result` is there, or failed. */
+	settled: boolean;
+};
+
+/** Whether a session with `options` takes `value` for option `id`; one that lists nothing takes anything. */
+function offersConfigValue(options: readonly AcpConfigOption[], id: string, value: string): boolean {
+	if (options.length === 0) return true;
+	const option = options.find((each) => each.id === id);
+	return option !== undefined && (option.values.length === 0 || option.values.includes(value));
+}
+
+/** One agy process with one ACP session. */
+export class AgySession {
+	readonly usage = new TurnUsage();
+	/** Hears agy's text and thoughts; without it they are dropped. */
+	onUpdate: ((update: AcpUpdate) => void) | undefined;
+	/** The prompt agy works on, or ended last. */
+	current: AgyPrompt | undefined;
+	/** Whether a request of agy's was refused in the current prompt: the model may need telling what to use instead. */
+	refusedTool = false;
+	readonly #home: AgyHome;
+	readonly #client: AcpClient;
+	readonly #route: ToolRoute | undefined;
+	#acpSessionId = "";
+	#configOptions: readonly AcpConfigOption[] = [];
+	/** The model and level set last, to set them only when they change. */
+	#applied = "";
+	#closing: Promise<void> | undefined;
+
+	/** Starts agy for `request`, with Pi Roam's tools at `route` when there are any. Throws when there is no CLI. */
+	constructor({ options }: AgyModelRequest, route?: ToolRoute) {
+		const env = { ...process.env, ...options.env };
+		const command = requireAgyCommand(env);
+		const home = makeAgyHome(route?.config);
+		this.#home = home;
+		this.#route = route;
+		try {
+			this.#client = new AcpClient({
+				command,
+				env,
+				home,
+				onUpdate: (update) => {
+					if (update.kind === "usage") this.usage.update(update.contextTokens, update.turn);
+					this.onUpdate?.(update);
+				},
+				onPermission: (params) => {
+					const { kind, answer } = decideAgyPermission(params, home);
+					if (kind === "refused") this.refusedTool = true;
+					return answer;
+				},
+			});
+		} catch (error) {
+			home.remove();
+			throw error;
+		}
+	}
+
+	/** Whether it can take another prompt. */
+	get usable(): boolean {
+		return this.#client.usable;
+	}
+
+	/** Opens the ACP session with the requested model. */
+	async start(request: AgyModelRequest): Promise<void> {
+		await this.#client.initialize();
+		const { sessionId, configOptions } = await this.#client.newSession();
+		this.#acpSessionId = sessionId;
+		this.#configOptions = configOptions;
+		await this.applyModel(request);
+	}
+
+	/** Sets the requested model and thinking level where they changed. */
+	async applyModel({ model, options }: AgyModelRequest): Promise<void> {
+		const level = options.reasoning === undefined ? undefined : model.thinkingLevelMap?.[options.reasoning];
+		const wanted = JSON.stringify([model.id, level]);
+		if (wanted === this.#applied) return;
+		await this.#setOption("model", model.id);
+		// After the model: one whose thinking can't be set takes the option away.
+		if (typeof level === "string") await this.#setOption("thought_level", level);
+		this.#applied = wanted;
+	}
+
+	/** Sends a prompt; `current` is then agy's work on it. */
+	prompt(blocks: readonly PromptBlock[]): AgyPrompt {
+		this.usage.begin();
+		this.refusedTool = false;
+		const prompt: AgyPrompt = { result: this.#client.prompt(this.#acpSessionId, blocks), settled: false };
+		const settle = () => {
+			prompt.settled = true;
+		};
+		prompt.result.then(settle, settle);
+		this.current = prompt;
+		return prompt;
+	}
+
+	/** Asks agy to end the prompt under way. */
+	cancel(): void {
+		if (this.current?.settled === false) this.#client.cancel(this.#acpSessionId);
+	}
+
+	/** Lets agy close its session by itself, then closes. For one that is done. */
+	async finish(): Promise<void> {
+		await this.#client.closeSession(this.#acpSessionId);
+		await this.close();
+	}
+
+	/** Ends agy and answers once its process and its folder are gone. Never rejects; a second call waits too. */
+	close(): Promise<void> {
+		this.#closing ??= this.#end();
+		return this.#closing;
+	}
+
+	async #end(): Promise<void> {
+		this.#route?.close();
+		this.cancel();
+		await this.#client.close();
+		// Only now: agy writes there until it exits.
+		this.#home.remove();
+	}
+
+	async #setOption(id: string, value: string): Promise<void> {
+		if (!offersConfigValue(this.#configOptions, id, value)) return;
+		const options = await this.#client.setConfigOption(this.#acpSessionId, id, value);
+		// None: agy doesn't list them, so what is known stands.
+		if (options.length > 0) this.#configOptions = options;
+	}
+}

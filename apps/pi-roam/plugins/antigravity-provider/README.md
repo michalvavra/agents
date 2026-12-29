@@ -36,14 +36,16 @@ The provider contributes Antigravity's usage to Provider stats: `agy usage --jso
 
 ## Develop
 
+In `apps/pi-roam`, with Node 26.15.1 or newer:
+
 ```sh
-npm install --ignore-scripts --install-links
-npm run format
-npm run check
-npm test
-AGY_LIVE=1 npm test   # also talks to the real agy, using quota
+pnpm exec oxlint plugins/antigravity-provider
+pnpm exec oxfmt plugins/antigravity-provider
+pnpm run check
+pnpm test
+AGY_LIVE=1 pnpm test   # also talks to the real agy, using quota
 ```
 
 ## Upstream and license
 
-The ACP transport in `antigravity/` comes from [`EstebanForge/pi-roam-plugins`](https://github.com/EstebanForge/pi-roam-plugins) under the MIT license in `antigravity/LICENSE`; `antigravity/UPSTREAM.md` lists the commit and what differs. The symbol is from [Google's press assets](https://antigravity.google/press).
+The plugin is MIT, see `LICENSE`. Its ACP transport was rewritten from [`EstebanForge/pi-roam-plugins`](https://github.com/EstebanForge/pi-roam-plugins), also MIT, see `UPSTREAM-LICENSE`; `UPSTREAM.md` names the commit and what differs. The symbol is from [Google's press assets](https://antigravity.google/press).

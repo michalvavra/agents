@@ -10,9 +10,10 @@ import path from "node:path";
 export const BRIDGE_SERVER = "pi_roam";
 
 /** Pi Roam's MCP server, as agy's config names it. */
-export type AgyBridge = {
+export type AgyBridgeConfig = {
 	readonly url: string;
 	readonly headers: Readonly<Record<string, string>>;
+	/** The names of the tools it serves. */
 	readonly tools: readonly string[];
 };
 
@@ -22,19 +23,20 @@ export type AgyHome = {
 	readonly workspace: string;
 	/** agy's own data folder (`--gemini-dir`). */
 	readonly data: string;
+	/** Removes it with everything in it. Never throws. */
 	remove(): void;
 };
 
-/** What agy refuses by itself, so the model goes on; a permission request Pi Roam refuses ends agy's turn. */
-const DENIED = ["command(*)", "write_file(*)", "read_url(*)", "execute_url(*)"];
+/** What agy refuses by itself, so the model goes on; a permission request Pi Roam refuses can end agy's turn. */
+const DENIED_NATIVE_TOOLS = ["command(*)", "write_file(*)", "read_url(*)", "execute_url(*)"];
 
-function writeJson(file: string, value: unknown): void {
+/** Writes a config file only its owner can read: the MCP config holds the bridge's token. */
+function writePrivateJson(file: string, value: unknown): void {
 	fs.mkdirSync(path.dirname(file), { recursive: true });
 	fs.writeFileSync(file, JSON.stringify(value), { mode: 0o600 });
 }
 
-/** The MCP config entry of `bridge`. */
-function bridgeEntry({ url, headers, tools }: AgyBridge) {
+function bridgeConfigEntry({ url, headers, tools }: AgyBridgeConfig) {
 	return {
 		serverUrl: url,
 		headers,
@@ -45,18 +47,19 @@ function bridgeEntry({ url, headers, tools }: AgyBridge) {
 	};
 }
 
-/** Makes a private folder, with Pi Roam's tools in its MCP config when there are any. */
-export function makeAgyHome(bridge?: AgyBridge): AgyHome {
+/** Makes a private folder, with Pi Roam's tools in its MCP config when there is a bridge to them. */
+export function makeAgyHome(bridge?: AgyBridgeConfig): AgyHome {
+	// The real path: agy resolves links, and a permission request then names the resolved one.
 	const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "pi-antigravity-")));
 	const workspace = path.join(root, "workspace");
 	const data = path.join(root, "data");
 	fs.mkdirSync(workspace);
-	writeJson(path.join(data, "antigravity-cli", "settings.json"), {
+	writePrivateJson(path.join(data, "antigravity-cli", "settings.json"), {
 		allowNonWorkspaceAccess: false,
-		permissions: { deny: DENIED },
+		permissions: { deny: DENIED_NATIVE_TOOLS },
 	});
-	writeJson(path.join(data, "config", "mcp_config.json"), {
-		mcpServers: bridge === undefined ? {} : { [BRIDGE_SERVER]: bridgeEntry(bridge) },
+	writePrivateJson(path.join(data, "config", "mcp_config.json"), {
+		mcpServers: bridge === undefined ? {} : { [BRIDGE_SERVER]: bridgeConfigEntry(bridge) },
 	});
 	return {
 		workspace,

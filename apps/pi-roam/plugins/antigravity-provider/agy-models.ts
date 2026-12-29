@@ -2,10 +2,10 @@
 // (`gemini-helium-low`); its ACP server takes the model and the level apart, and so does Pi Roam's model picker.
 
 import type { Api, Model } from "@earendil-works/pi-roam/v1";
-import { ANTIGRAVITY_API_ID, ANTIGRAVITY_PROVIDER_ID } from "../own.ts";
+import { ANTIGRAVITY_API_ID, ANTIGRAVITY_PROVIDER_ID } from "./own.ts";
 
 /** The thinking levels agy knows, lowest first. Each is Pi Roam's level of the same name. */
-export const AGY_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
+const AGY_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
 
 /** A thinking level agy knows. */
 export type AgyLevel = (typeof AGY_LEVELS)[number];
@@ -18,22 +18,27 @@ export type AgyModel = {
 	readonly levels: readonly AgyLevel[];
 };
 
-const ROW = /^([A-Za-z0-9][\w.-]*)\t+(.+)$/;
-const LEVEL_SUFFIX = /^(.+)-(low|medium|high|xhigh|max)$/;
+/** `<slug>\t<label>`: agy prints other lines too. */
+const MODEL_ROW = /^([A-Za-z0-9][\w.-]*)\t+(.+)$/;
+
+/** The level a slug ends with, the model's own slug before it. */
+function splitLevelSlug(slug: string): { readonly id: string; readonly level?: AgyLevel } {
+	const level = AGY_LEVELS.find((each) => slug.length > each.length + 1 && slug.endsWith(`-${each}`));
+	return level === undefined ? { id: slug } : { id: slug.slice(0, -level.length - 1), level };
+}
 
 /** Reads `agy models`' output. */
 export function parseAgyModels(stdout: string): AgyModel[] {
-	const found = new Map<string, { name: string; levels: Set<AgyLevel> }>();
+	const found = new Map<string, { readonly name: string; readonly levels: Set<AgyLevel> }>();
 	for (const line of stdout.split(/\r?\n/)) {
-		const [, slug, label] = ROW.exec(line.trim()) ?? [];
+		const [, slug, label] = MODEL_ROW.exec(line.trim()) ?? [];
 		if (slug === undefined || label === undefined) continue;
-		const [, base = slug, level] = LEVEL_SUFFIX.exec(slug) ?? [];
-		const model = found.get(base) ?? {
-			name: level === undefined ? label : label.replace(/\s*\([^()]*\)$/, ""),
-			levels: new Set<AgyLevel>(),
-		};
-		if (level !== undefined) model.levels.add(level as AgyLevel);
-		found.set(base, model);
+		const { id, level } = splitLevelSlug(slug);
+		// A row of one level names it at the end: "Gemini X (High)".
+		const name = level === undefined ? label : label.replace(/\s*\([^()]*\)$/, "");
+		const model = found.get(id) ?? { name, levels: new Set() };
+		if (level !== undefined) model.levels.add(level);
+		found.set(id, model);
 	}
 	return [...found].map(([id, { name, levels }]) => ({
 		id,
@@ -48,7 +53,7 @@ export function agyModelDefinition({ id, name, levels }: AgyModel): Model<Api> {
 	return {
 		id,
 		name,
-		api: ANTIGRAVITY_API_ID as Api,
+		api: ANTIGRAVITY_API_ID,
 		provider: ANTIGRAVITY_PROVIDER_ID,
 		baseUrl: "",
 		reasoning: levels.length > 0,

@@ -1,12 +1,15 @@
-// Names shared by the plugin's own facets and its Antigravity transport.
+// Names the plugin's facets and its Antigravity transport share, never exported from the package.
 
-/** The pi-ai provider id used by Antigravity model definitions and the worker transport. */
-export const ANTIGRAVITY_PROVIDER_ID = "antigravity";
+import type { Api } from "@earendil-works/pi-roam/v1";
+import type { ProviderTypeId } from "@earendil-works/pi-roam/v1/providers";
 
-/** The custom pi-ai API id implemented by the `agy acp` transport. */
-export const ANTIGRAVITY_API_ID = "antigravity-acp";
+/** The pi-ai provider id of Antigravity's model definitions and of the worker's transport. The brand is made here. */
+export const ANTIGRAVITY_PROVIDER_ID = "antigravity" as ProviderTypeId;
 
-/** The provider's explicit name in Settings and the model picker. */
+/** The pi-ai API id the `agy acp` transport implements: one of the plugin's own, which pi-ai's type takes as text. */
+export const ANTIGRAVITY_API_ID: Api = "antigravity-acp";
+
+/** The provider's name in Settings, the model picker and error messages. */
 export const ANTIGRAVITY_PROVIDER_NAME = "Antigravity";
 
 /** Names the Antigravity CLI executable; the server passes the one it found to each session worker. */

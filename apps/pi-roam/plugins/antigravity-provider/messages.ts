@@ -1,4 +1,4 @@
-// Texts for the Antigravity provider's status and Settings face.
+// The Antigravity provider's texts: its status line, its Settings and what a refused request says.
 
 import { antigravityProviderPlugin } from "./plugin.ts";
 

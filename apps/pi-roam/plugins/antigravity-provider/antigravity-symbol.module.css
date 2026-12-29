@@ -1,3 +1,4 @@
+/* The symbol takes an icon's size and never shrinks beside a long name. */
 .symbol {
 	display: block;
 	flex: none;

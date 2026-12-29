@@ -1,8 +1,9 @@
 // Antigravity's symbol: `antigravity-symbol-one-color.svg` of Google's press assets (https://antigravity.google/press),
 // its path and square as they are there. In the text colour, so black or white with the theme, as the kit has it.
+
 import styles from "./antigravity-symbol.module.css";
 
-/** Decorative: its name stands beside it. */
+/** Antigravity's symbol, at an icon's size. Decorative: its name stands beside it. */
 export function AntigravitySymbol() {
 	return (
 		<svg aria-hidden="true" className={styles.symbol} viewBox="0 0 207 207">

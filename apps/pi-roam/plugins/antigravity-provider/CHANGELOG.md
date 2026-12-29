@@ -1,3 +1,19 @@
+## [0.2.4]
+
+### Fixed
+
+- Updating the plugin closes its loopback tool server and every agy process, one-off requests included. Before, each update left a server behind.
+- Refresh models goes on when the page that asked for it is closed.
+- An aborted or failed answer ends once its agy process and private folder are gone.
+- An agy process that died between messages is replaced instead of failing the next one.
+- The tool server answers every request of a batch, refuses too large ones with an error, and tries again after it couldn't start.
+- A CLI installed as a `.cmd` file starts on Windows.
+- Errors from `agy usage` are redacted.
+
+### Changed
+
+- The code follows Pi Roam's own plugins: flat files, one per concept.
+
 ## [0.2.3]
 
 ### Changed

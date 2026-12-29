@@ -5,7 +5,11 @@ import { bool, type IdOf, obj, opt, type Static, str } from "@earendil-works/pi-
 import { ModelProvider } from "@earendil-works/pi-roam/v1/providers";
 import { antigravityProviderPlugin } from "./plugin.ts";
 
-/** The official Antigravity CLI's installation and login state, as the provider's Settings shows it. */
+/**
+ * The official Antigravity CLI's installation and login state, as the provider's Settings shows it. It stays plain flags
+ * rather than a tagged union: kind version 2 is live, and another shape would need a version 3 for nothing a person sees.
+ * The server works with the tagged `AgyCheck` and writes it out as this.
+ */
 export const AntigravityCliStatus = obj({
 	checking: bool(),
 	available: bool(),
@@ -16,8 +20,6 @@ export const AntigravityCliStatus = obj({
 	plan: opt(str()),
 	detail: opt(str()),
 });
-
-/** The official Antigravity CLI's installation and login state. */
 export type AntigravityCliStatus = Static<typeof AntigravityCliStatus>;
 
 /** The CLI status as kind version 1 declared it; version 2 adds the path, account and plan. */
@@ -29,6 +31,7 @@ const AntigravityCliStatusV1 = obj({
 	detail: opt(str()),
 });
 
+/** The kind as it first shipped: things made then are brought to version 2 from here, so it never changes. */
 const AntigravityProviderKindV1 = antigravityProviderPlugin.thing("provider", {
 	implements: ModelProvider,
 	version: 1,
