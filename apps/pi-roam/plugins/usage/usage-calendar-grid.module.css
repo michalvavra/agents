@@ -1,0 +1,78 @@
+/* A column a week, a row a weekday, the months' names above and the weekdays' beside. */
+.block {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--semantic-dimension-space-gap-medium);
+}
+
+.calendar {
+	display: grid;
+	grid-template-columns: auto repeat(var(--weeks), var(--semantic-dimension-size-icon-small));
+	justify-content: start;
+	grid-template-rows: auto repeat(7, var(--semantic-dimension-size-icon-small));
+	gap: var(--semantic-dimension-space-gap-xx-small);
+}
+
+.month,
+.weekday {
+	font: var(--semantic-typography-ui-secondary);
+	color: var(--semantic-color-text-secondary);
+	white-space: nowrap;
+}
+
+.month {
+	grid-row: 1;
+	/* A name is wider than its week: it reaches over the next ones. */
+	inline-size: 0;
+}
+
+.weekday {
+	grid-column: 1;
+	align-self: center;
+	line-height: 1;
+	padding-inline-end: var(--semantic-dimension-space-padding-xx-small);
+}
+
+.day {
+	padding: 0;
+	border: 0;
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-fill-secondary);
+}
+
+.day[data-used] {
+	background: color-mix(
+		in oklab,
+		var(--day-color) var(--day-strength),
+		var(--semantic-color-background-fill-secondary)
+	);
+}
+
+.day[data-outside] {
+	opacity: 0.4;
+}
+
+@media (hover: hover) and (pointer: fine) {
+	.day:hover {
+		outline: var(--semantic-dimension-border-width-small) solid var(--semantic-color-text-primary);
+	}
+}
+
+.day:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
+}
+
+.keys {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--semantic-dimension-space-gap-xx-small) var(--semantic-dimension-space-gap-medium);
+	font: var(--semantic-typography-ui-secondary);
+	color: var(--semantic-color-text-secondary);
+}
+
+.key {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+	min-inline-size: 0;
+}

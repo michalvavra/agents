@@ -1,0 +1,4 @@
+/* The sheet has its own inset. */
+.content {
+	--usage-page-inset: 0;
+}

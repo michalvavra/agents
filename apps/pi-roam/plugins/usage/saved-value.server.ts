@@ -1,11 +1,12 @@
 // A value kept in Pi's cache folder, so the page has figures at once after a restart while new ones are read. Written
-// beside, then renamed over, as Pi Roam's saved model catalogs are: a reader never sees half a file. A file that can't be
-// read, or is of an older shape, counts as none: everything here can be read again.
+// beside, then renamed over, so a reader never sees half a file. A file that can't be read, or is of an older shape,
+// counts as none: everything here can be read again.
 
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { checkValue, type Schema, type Static } from "@earendil-works/pi-roam/v1";
 
+/** The value of schema `S` kept in the file at `path`. */
 export class SavedValue<S extends Schema> {
 	readonly #path: string;
 	readonly #schema: S;
@@ -17,9 +18,11 @@ export class SavedValue<S extends Schema> {
 		this.#schema = schema;
 	}
 
+	/** The value last saved; `undefined`: none that is still of this shape. */
 	async read(): Promise<Static<S> | undefined> {
 		try {
 			const value: unknown = JSON.parse(await readFile(this.#path, "utf8"));
+			// `checkValue` has just proved the shape; it answers what is wrong, not a type.
 			return checkValue(this.#schema, value) === undefined ? (value as Static<S>) : undefined;
 		} catch {
 			return undefined;
@@ -38,6 +41,7 @@ export class SavedValue<S extends Schema> {
 				await rm(next, { force: true });
 			}
 		});
+		// The caller gets the failure; the next write must run anyway.
 		this.#writes = write.catch(() => {});
 		return write;
 	}

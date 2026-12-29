@@ -1,0 +1,23 @@
+/* As wide as its choices, up to the page's width; then it scrolls sideways, faded where there is more. */
+.scroll {
+	justify-self: start;
+	min-inline-size: 0;
+	max-inline-size: 100%;
+}
+
+.choice {
+	display: flex;
+	inline-size: max-content;
+}
+
+.choice > * {
+	flex: none;
+	white-space: nowrap;
+}
+
+@container (inline-size < 34rem) {
+	/* Tighter, so five choices fit a common phone before they have to scroll. */
+	.choice {
+		gap: var(--semantic-dimension-space-control-gap-small);
+	}
+}

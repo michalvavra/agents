@@ -1,0 +1,42 @@
+/* The switch over the table; the table's lines are in `breakdown-row.module.css`. */
+.breakdown {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--semantic-dimension-space-gap-medium);
+}
+
+.scroll {
+	overscroll-behavior-x: contain;
+}
+
+.table {
+	inline-size: 100%;
+	border-collapse: collapse;
+}
+
+.table :is(th, td) {
+	padding-block: var(--semantic-dimension-space-padding-x-small);
+	padding-inline: var(--semantic-dimension-space-padding-large) 0;
+	font: inherit;
+	text-align: end;
+	white-space: nowrap;
+}
+
+/* The name's column takes the rest of a wide table; a narrow one scrolls, no name cut. */
+.table :is(th, td):first-child {
+	inline-size: 100%;
+	padding-inline-start: 0;
+	text-align: start;
+}
+
+.table thead th {
+	font: var(--semantic-typography-ui-secondary);
+	color: var(--semantic-color-text-secondary);
+}
+
+@container (inline-size < 34rem) {
+	/* Tighter, so most tables fit a phone without scrolling. */
+	.table :is(th, td):not(:first-child) {
+		padding-inline-start: var(--semantic-dimension-space-padding-small);
+	}
+}

@@ -1,0 +1,31 @@
+/* The section, and the colours its providers have in the calendar and the table (`provider-colors.ts`). */
+.section {
+	--usage-color-1: var(--semantic-color-background-fill-data-viz-100);
+	--usage-color-2: var(--semantic-color-background-fill-data-viz-200);
+	--usage-color-3: var(--semantic-color-background-fill-data-viz-500);
+	--usage-color-4: var(--semantic-color-background-fill-data-viz-700);
+	--usage-color-5: var(--semantic-color-background-fill-data-viz-400);
+	--usage-color-6: var(--semantic-color-background-fill-data-viz-600);
+	--usage-color-other: var(--semantic-color-background-fill-data-viz-1000);
+
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--semantic-dimension-space-gap-medium);
+}
+
+.bar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+@container (inline-size < 34rem) {
+	/* A 40px touch target pulled back vertically so the line stays compact. */
+	.bar > button {
+		flex: none;
+		block-size: var(--semantic-dimension-size-large);
+		inline-size: var(--semantic-dimension-size-large);
+		margin-block: calc(-1 * var(--semantic-dimension-space-padding-medium));
+	}
+}

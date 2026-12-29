@@ -1,0 +1,96 @@
+/* A row of the subscriptions' grid (`subscriptions-section.module.css` has its columns). */
+.limit {
+	display: grid;
+	grid-column: 1 / -1;
+	grid-template-columns: subgrid;
+	align-items: center;
+	min-block-size: var(--semantic-dimension-size-large);
+	border-radius: var(--semantic-dimension-radius-small);
+}
+
+.limit:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
+}
+
+@media (hover: hover) and (pointer: fine) {
+	/* The shadow carries the fill a little past the text. */
+	.limit:hover {
+		background: var(--semantic-color-background-fill-ghost-neutral-hover);
+		box-shadow: 0 0 0 var(--semantic-dimension-space-padding-xx-small)
+			var(--semantic-color-background-fill-ghost-neutral-hover);
+	}
+}
+
+.name {
+	min-inline-size: 0;
+	overflow: clip;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.period,
+.reset {
+	color: var(--semantic-color-text-secondary);
+}
+
+.gauge {
+	position: relative;
+}
+
+/* How much of the time has passed, standing out over and under the bar. */
+.elapsed {
+	position: absolute;
+	inset-block: calc(-1 * var(--semantic-dimension-space-padding-xx-small));
+	inline-size: var(--semantic-dimension-space-padding-xxx-small);
+	translate: -50% 0;
+	background: var(--semantic-color-icon-primary);
+}
+
+.elapsed:dir(rtl) {
+	translate: 50% 0;
+}
+
+.percent,
+.reset {
+	text-align: end;
+	white-space: nowrap;
+}
+
+.percent[data-alarm="warning"] {
+	color: var(--semantic-color-text-warning);
+}
+
+.percent[data-alarm="negative"] {
+	color: var(--semantic-color-text-negative);
+}
+
+/* Two lines: name and bar, then percent and reset. */
+@container (inline-size < 34rem) {
+	.limit {
+		/* The bar's line is as high as the name beside it. */
+		grid-template-rows: minmax(1lh, auto) auto;
+		row-gap: var(--semantic-dimension-space-gap-xx-small);
+		padding-block: var(--semantic-dimension-space-padding-x-small);
+	}
+
+	/* A long name goes on beside the figures' line; nothing of it is cut. */
+	.name {
+		grid-row: 1 / span 2;
+		align-self: start;
+		white-space: normal;
+	}
+
+	.gauge {
+		grid-column: 2 / -1;
+	}
+
+	.percent {
+		grid-area: 2 / 2;
+		justify-self: start;
+	}
+
+	.reset {
+		grid-area: 2 / 3 / auto / -1;
+		justify-self: end;
+	}
+}

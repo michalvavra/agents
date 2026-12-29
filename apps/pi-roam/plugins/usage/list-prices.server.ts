@@ -1,6 +1,5 @@
-// What an answer would cost at its maker's API prices, for answers that came without a price: Antigravity runs
-// Google's, Anthropic's and OpenAI's models and reports none. The prices are those Pi Roam ships for these providers, so
-// they change with its updates.
+// What an answer would cost at its maker's API prices, for answers that came without a price: some providers run other
+// makers' models and report none. The prices are those Pi Roam ships for these makers, so they change with its updates.
 
 import { type AnyModel, calculateCost, loadProvider } from "@earendil-works/pi-roam/v1/server";
 
@@ -8,7 +7,7 @@ import { type AnyModel, calculateCost, loadProvider } from "@earendil-works/pi-r
 const MAKERS = ["google", "anthropic", "openai"] as const;
 
 /** An answer's tokens by kind. */
-export type TokenUse = {
+export type AnswerTokens = {
 	readonly input: number;
 	readonly output: number;
 	readonly cacheRead: number;
@@ -18,13 +17,14 @@ export type TokenUse = {
 };
 
 /** The dollars `model` asks for `use`; 0: no maker lists it. */
-export type PriceOf = (model: string, use: TokenUse) => number;
+export type AnswerPrice = (model: string, use: AnswerTokens) => number;
 
-/** Loads the price lists. */
-export async function listPrices(): Promise<PriceOf> {
+/** Loads the makers' price lists. */
+export async function loadListPrices(): Promise<AnswerPrice> {
 	const models = new Map<string, AnyModel>();
 	for (const maker of MAKERS) {
 		const provider = await loadProvider(maker);
+		// The first maker to list a model is its own.
 		for (const model of provider?.getModels() ?? []) if (!models.has(model.id)) models.set(model.id, model);
 	}
 	return (id, use) => {

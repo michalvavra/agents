@@ -1,0 +1,7 @@
+/* Words in place of figures. */
+.note {
+	margin: 0;
+	font: var(--semantic-typography-ui-secondary);
+	color: var(--semantic-color-text-secondary);
+	text-wrap: pretty;
+}

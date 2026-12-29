@@ -1,41 +1,45 @@
-// The Provider stats thing (`michalvavra.provider-stats.overview`): one in the Pi, seeded at Global. `snapshot` is what
-// the subscription sources report; `sessions` is what Pi Roam's own sessions used, for admins (it names folders).
+// The Usage thing (`michalvavra.usage.overview`, one per Pi, seeded at Global) and the shapes it serves: `snapshot` is
+// what the subscription sources report, `sessions` what Pi Roam's own sessions used. Data only, so any host may load it.
 
 import {
+	admin,
 	arr,
-	type Context,
 	EpochMs,
+	editor,
 	type IdOf,
 	lit,
+	method,
+	nul,
 	num,
 	obj,
 	opt,
+	participant,
 	type Static,
 	str,
 	union,
 } from "@earendil-works/pi-roam/v1";
-import { ProviderStatsKindV2 } from "./contract-history.ts";
+import { messages } from "./messages.ts";
+import { usagePlugin } from "./plugin.ts";
 
-/** A quota window of a subscription: 5 hours or a week of usage, as it stands. */
+/** A quota window of a subscription, 5 hours or a week of usage, as it stands. */
 export const UsageWindow = obj({
 	id: str(),
-	/** The model or models it covers: "Claude", "Fable", "Gemini". */
+	/** The model or models it covers: "Claude", "Gemini". */
 	name: str(),
 	/** Its length: "5h", "7d". */
 	period: str(),
 	usedPercent: num({ min: 0, max: 100 }),
-	/** When it resets, in epoch milliseconds. */
 	resetsAt: opt(EpochMs),
-	/** How long the window is, in milliseconds, to show pace (elapsed time against used). */
+	/** Its length in milliseconds, to compare the time passed with what is used. */
 	windowMs: opt(num()),
 });
 export type UsageWindow = Static<typeof UsageWindow>;
 
-/** A prepaid balance left, as Radius has. */
+/** A prepaid balance left, in its currency's major unit. */
 export const UsageCredit = obj({ remaining: num(), currency: str() });
 export type UsageCredit = Static<typeof UsageCredit>;
 
-/** One source's account: the plan, its windows, its credit, or what went wrong reading it. */
+/** One subscription: its plan, its windows, its credit, and what went wrong reading it. */
 export const UsageReport = obj({
 	/** The source's id: also the provider Pi Roam's sessions name in their answers. */
 	id: str(),
@@ -49,38 +53,19 @@ export const UsageReport = obj({
 	note: opt(str()),
 	/** Why the newest read failed; the figures beside it are then the last good ones. */
 	error: opt(str()),
-	/** When the figures were read, in epoch milliseconds; 0: never. */
+	/** When the figures were read; 0: never. */
 	checkedAt: EpochMs,
 });
 export type UsageReport = Static<typeof UsageReport>;
 
-/** Every source's reading. */
+/** Every subscription's last reading; `checkedAt` is the newest one's. */
 export const UsageSnapshot = obj({ reports: arr(UsageReport), checkedAt: EpochMs });
 export type UsageSnapshot = Static<typeof UsageSnapshot>;
 
 /** What reading a subscription gives. */
-export type SubscriptionReading = Pick<UsageReport, "plan" | "account" | "credit" | "note"> & {
-	readonly windows: UsageReport["windows"];
-};
+export type SubscriptionReading = Pick<UsageReport, "plan" | "account" | "credit" | "note" | "windows">;
 
-/** One subscription: everything the page needs to show it and its models' use. README, "Add a subscription". */
-export type SubscriptionSource = {
-	/** The provider id its models answer under in sessions ("claude-code"): it joins the limits to the graphs. */
-	readonly id: string;
-	readonly title: string;
-	/** An `https:` page where a person manages it. */
-	readonly manageUrl?: string;
-	/** `"subscription"`: a flat plan, its answers cost nothing more; `"usage"`: each answer is paid for. */
-	readonly billing: "subscription" | "usage";
-	/** Reads it now, or throws an error in words a person can act on. */
-	readonly read: (ctx: Context) => Promise<SubscriptionReading>;
-};
-
-/**
- * What some answers used. In dollars: `paid`, for providers billed by use, and `covered`, what the answers a
- * subscription covers would cost at API prices. `unpriced`: answers without a known price, in neither.
- */
-const Used = {
+const USED = {
 	sessions: num(),
 	answers: num(),
 	tokens: num(),
@@ -90,22 +75,29 @@ const Used = {
 	unpriced: num(),
 };
 
+/**
+ * What some answers used. In dollars: `paid`, for providers billed by use, and `covered`, what the answers a
+ * subscription covers would cost at API prices. `unpriced`: answers without a known price, in neither.
+ */
+export const UsedAmounts = obj(USED);
+export type UsedAmounts = Static<typeof UsedAmounts>;
+
 /** One line of a breakdown: `key` is a provider, a model, a folder (`""`: none), a weekday ("0" Monday) or a day part. */
-export const StatRow = obj({ key: str(), ...Used });
+export const StatRow = obj({ key: str(), ...USED });
 export type StatRow = Static<typeof StatRow>;
 
 /** A provider with its models, or a model with the providers it was used through. */
-export const StatGroup = obj({ key: str(), ...Used, parts: arr(StatRow) });
+export const StatGroup = obj({ key: str(), ...USED, parts: arr(StatRow) });
 export type StatGroup = Static<typeof StatGroup>;
 
 /** One day with answers, as "2026-12-29" in the server's time zone, with its most used provider and model. */
-export const StatDay = obj({ day: str(), provider: str(), model: str(), ...Used });
+export const StatDay = obj({ day: str(), provider: str(), model: str(), ...USED });
 export type StatDay = Static<typeof StatDay>;
 
 /** The last `days` days, whole and broken down. */
 export const StatRange = obj({
 	days: num(),
-	total: obj(Used),
+	total: UsedAmounts,
 	providers: arr(StatGroup),
 	models: arr(StatGroup),
 	folders: arr(StatRow),
@@ -114,7 +106,7 @@ export const StatRange = obj({
 });
 export type StatRange = Static<typeof StatRange>;
 
-/** What could not be read: every session (`all`), some of them, or only their folders. `detail` is for whoever fixes it. */
+/** What couldn't be read: every session (`all`), some of them, or only their folders. `detail` is for whoever fixes it. */
 export const StatProblem = obj({
 	what: union([lit("all"), lit("some"), lit("folders")]),
 	count: num(),
@@ -133,18 +125,36 @@ export const SessionStats = obj({
 });
 export type SessionStats = Static<typeof SessionStats>;
 
-/** Version 3: what was paid apart from what a subscription covers. */
-const ProviderStatsKindV3 = ProviderStatsKindV2.evolve((e) => e.state("sessions", SessionStats));
+/** Which subscription to read again (none: every one), unless its figures are younger than `maxAge` milliseconds. */
+export const RefreshSubscriptions = obj({ source: opt(str()), maxAge: opt(num()) });
+export type RefreshSubscriptions = Static<typeof RefreshSubscriptions>;
 
-/**
- * The seeded thing. Version 4: a refresh may name how old, in milliseconds, figures may be (`maxAge`): younger ones
- * stand, so a page asks as often as it likes. Left out, it always reads again.
- */
-export const ProviderStatsKind = ProviderStatsKindV3.evolve((e) =>
-	e
-		.args("refresh", obj({ source: opt(str()), maxAge: opt(num()) }))
-		.args("refreshSessions", obj({ maxAge: opt(num()) })),
-);
+/** Reads the sessions again, unless their stats are younger than `maxAge` milliseconds. */
+export const RefreshSessions = obj({ maxAge: opt(num()) });
+export type RefreshSessions = Static<typeof RefreshSessions>;
 
-/** The seeded thing's id. */
-export type ProviderStatsId = IdOf<typeof ProviderStatsKind>;
+/** The one Usage thing. The sessions' stats name folders, so only admins get them. */
+export const UsageOverviewKind = usagePlugin.thing("overview", {
+	version: 1,
+	state: { snapshot: UsageSnapshot, sessions: SessionStats },
+	methods: {
+		usage: method(obj({}), UsageSnapshot),
+		refresh: method(RefreshSubscriptions, nul()),
+		refreshSessions: method(RefreshSessions, nul()),
+	},
+	ticks: {
+		view: { label: messages.message("tickView"), for: "people", gives: ["snapshot"], atLeast: participant },
+		manage: { label: messages.message("tickManage"), for: "people", gives: ["view", "refresh"], atLeast: editor },
+		stats: {
+			label: messages.message("tickStats"),
+			for: "people",
+			gives: ["manage", "sessions", "refreshSessions"],
+			atLeast: admin,
+		},
+		read: { label: messages.message("tickUsage"), for: "agents", gives: ["usage", "refresh"], atLeast: participant },
+	},
+	seed: { name: "Usage", input: {} },
+});
+
+/** The Usage thing's id. */
+export type UsageOverviewId = IdOf<typeof UsageOverviewKind>;

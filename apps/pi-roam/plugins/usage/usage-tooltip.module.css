@@ -1,0 +1,28 @@
+/* A title over names and values in two columns. */
+.text {
+	display: grid;
+	grid-template-columns: auto auto;
+	column-gap: var(--semantic-dimension-space-gap-large);
+	row-gap: var(--semantic-dimension-space-gap-xx-small);
+	font-variant-numeric: tabular-nums;
+}
+
+.text > :not(.line) {
+	grid-column: 1 / -1;
+}
+
+.text > strong {
+	font: var(--semantic-typography-ui-label);
+}
+
+.line {
+	display: contents;
+}
+
+.line > :first-child {
+	color: var(--semantic-color-text-secondary);
+}
+
+.line > :last-child {
+	text-align: end;
+}

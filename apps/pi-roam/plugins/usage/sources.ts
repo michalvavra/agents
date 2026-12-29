@@ -1,15 +1,28 @@
-// The registry subscription sources contribute to (`michalvavra-provider-stats/sources`): providers add their own, and
-// the overview serves every source it finds. Server code only.
+// What a provider's server facet needs to show its subscription here: the registry it contributes a source to, the
+// source's shape, and a maker for its limits. Server code only.
 
-import type { EpochMs, Registry } from "@earendil-works/pi-roam/v1";
-import type { SubscriptionSource, UsageWindow } from "./contract.ts";
-import { providerStatsPlugin } from "./plugin.ts";
+import type { Context, EpochMs, Registry } from "@earendil-works/pi-roam/v1";
+import type { SubscriptionReading, UsageWindow } from "./contract.ts";
+import { usagePlugin } from "./plugin.ts";
 
-/** The usage sources, one entry per provider; each facet contributes its sources, the overview reads them all. */
+export type { SubscriptionReading, UsageWindow } from "./contract.ts";
+
+/** One subscription: everything the page needs to show it and its models' use (README, "Add a subscription"). */
+export type SubscriptionSource = {
+	/** The provider id its models answer under in sessions: it joins the limits to the sessions' figures. */
+	readonly id: string;
+	readonly title: string;
+	/** An `https:` page where a person manages it. */
+	readonly manageUrl?: string;
+	/** `"subscription"`: a flat plan, its answers cost nothing more; `"usage"`: each answer is paid for. */
+	readonly billing: "subscription" | "usage";
+	/** Reads it now, or throws an error in words a person can act on. */
+	readonly read: (ctx: Context) => Promise<SubscriptionReading>;
+};
+
+/** The subscription sources: each provider's facet contributes its own, the overview reads them all. */
 export const SubscriptionSources: Registry<readonly SubscriptionSource[], readonly SubscriptionSource[]> =
-	providerStatsPlugin.registry<readonly SubscriptionSource[], readonly SubscriptionSource[]>("sources", {
-		version: 1,
-	});
+	usagePlugin.registry<readonly SubscriptionSource[], readonly SubscriptionSource[]>("sources", { version: 1 });
 
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -26,6 +39,7 @@ export function usageLimit(name: string, hours: number, usedPercent: number, res
 		period,
 		usedPercent: Math.min(100, Math.max(0, usedPercent)),
 		windowMs: hours * HOUR_MS,
+		// The brand only marks milliseconds since the epoch, which a valid `Date`'s time is.
 		...(Number.isFinite(resets) ? { resetsAt: resets as EpochMs } : {}),
 	};
 }

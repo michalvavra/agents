@@ -1,0 +1,78 @@
+/* A line of the breakdown table (`usage-breakdown.module.css` has its cells). */
+.row {
+	border-block-start: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
+}
+
+.row[data-opens] {
+	cursor: pointer;
+}
+
+@media (hover: hover) and (pointer: fine) {
+	.row:hover {
+		background: var(--semantic-color-background-fill-ghost-neutral-hover);
+	}
+}
+
+.row[data-opens]:active {
+	background: var(--semantic-color-background-fill-ghost-neutral-active);
+}
+
+.row:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
+}
+
+.name {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+	min-inline-size: 0;
+}
+
+/* A line under the one that opened it, its name under that one's. */
+.row[data-part] .name {
+	padding-inline-start: calc(var(--semantic-dimension-size-icon) + 2 * var(--semantic-dimension-space-gap-medium));
+	color: var(--semantic-color-text-secondary);
+}
+
+/* The button that opens a line, or its room on a line that has none, so names line up. */
+.fold {
+	flex: none;
+	min-inline-size: calc(var(--semantic-dimension-size-icon) + 2 * var(--semantic-dimension-space-padding-xxx-small));
+	margin-block: calc(-1 * var(--semantic-dimension-space-padding-x-small));
+}
+
+.fold[aria-expanded="true"] svg {
+	rotate: 90deg;
+}
+
+.text {
+	display: inline-flex;
+	align-items: baseline;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.aside {
+	font: var(--semantic-typography-ui-secondary);
+	color: var(--semantic-color-text-secondary);
+}
+
+@container (inline-size < 34rem) {
+	.name {
+		gap: var(--semantic-dimension-space-gap-x-small);
+	}
+
+	/* What goes with a name stands under it. */
+	.text {
+		display: grid;
+		gap: 0;
+	}
+
+	.row[data-part] .name {
+		padding-inline-start: calc(var(--semantic-dimension-size-small) + var(--semantic-dimension-space-gap-x-small));
+	}
+
+	/* A 40px touch target stays inside its line's padding, so it never reaches into the next one. */
+	button.fold {
+		block-size: var(--semantic-dimension-size-large);
+	}
+}

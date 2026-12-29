@@ -1,0 +1,8 @@
+/* As large as a day of the calendar, which it explains. */
+.swatch {
+	flex: none;
+	inline-size: var(--semantic-dimension-size-icon-small);
+	block-size: var(--semantic-dimension-size-icon-small);
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--swatch-color);
+}

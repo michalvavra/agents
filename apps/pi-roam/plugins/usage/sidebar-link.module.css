@@ -1,4 +1,4 @@
-/* The sidebar's Provider stats link and the sheet it opens. */
+/* A row of the sidebar's header. */
 .link {
 	inline-size: 100%;
 }
@@ -21,10 +21,4 @@
 
 .limit[data-alarm="negative"] {
 	color: var(--semantic-color-text-negative);
-}
-
-/* The sheet has its own inset. */
-.content > * {
-	padding-inline: 0;
-	padding-block-start: 0;
 }

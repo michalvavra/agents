@@ -1,74 +1,64 @@
-// Subscriptions: one table over all providers, so names, bars, percentages, resets and refresh buttons line up. A narrow
-// place puts each limit on two lines: its name and bar, then how much is used and when it resets.
+// Subscriptions: one grid over all providers, so names, bars, percentages, resets and refresh buttons line up.
 
-import { Link, Meter, Notice, Tooltip } from "@earendil-works/elanor-react";
+import { Link, Notice } from "@earendil-works/elanor-react";
 import { OpenInNewIcon, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
-import type { UsageReport, UsageSnapshot, UsageWindow } from "./contract.ts";
-import { alarmOf, clamp, duration, money, orderWindows, paceOf } from "./format.ts";
+import type { UsageReport } from "./contract.ts";
 import { messages } from "./messages.ts";
-import { Quiet, RefreshButton, type Tip, TipView, useMinute, useTip } from "./parts.tsx";
-import styles from "./stats.module.css";
-import type { HeldStats } from "./stats-page.tsx";
-import { FRESH_MS, useFresh } from "./use-fresh.ts";
+import { QuietNote } from "./quiet-note.tsx";
+import { RefreshButton } from "./refresh-button.tsx";
+import { SubscriptionLimit } from "./subscription-limit.tsx";
+import styles from "./subscriptions-section.module.css";
+import { useFreshSubscriptions } from "./use-fresh-figures.ts";
+import { formatCredit, orderLimits } from "./usage-format.ts";
+import type { UsageHeld } from "./usage-hold.ts";
+import { UsageTooltip, type UsageTooltipHandle, useUsageTooltip } from "./usage-tooltip.tsx";
 
-type TipHandle = ReturnType<typeof useTip>;
-
-export function SubscriptionsSection({ held }: { readonly held: HeldStats }) {
+/** Every subscription with its limits or its credit, read again while it shows. */
+export function SubscriptionsSection({ held }: { readonly held: UsageHeld }) {
 	const { t } = useMessages(messages);
-	const tip = useTip();
-	const { reports } = held.data.snapshot;
-	useFreshSubscriptions(held.data.snapshot, held.can.manage);
+	const tooltip = useUsageTooltip();
+	const { snapshot } = held.data;
+	useFreshSubscriptions(snapshot, held.can.manage);
 	return (
-		<section aria-label={t("subscriptions")} className={styles.section}>
-			{reports.length === 0 ? (
-				<Quiet>{t("noSources")}</Quiet>
+		<section aria-label={t("subscriptions")}>
+			{snapshot.reports.length === 0 ? (
+				<QuietNote>{t("noSources")}</QuietNote>
 			) : (
 				<div className={styles.limits}>
-					{reports.map((report) => (
-						<Provider held={held} key={report.id} report={report} tip={tip} />
+					{snapshot.reports.map((report) => (
+						<Subscription key={report.id} manage={held.can.manage} report={report} tooltip={tooltip} />
 					))}
 				</div>
 			)}
-			<TipView handle={tip} />
+			<UsageTooltip handle={tooltip} />
 		</section>
 	);
 }
 
-/** Keeps the subscriptions fresh while the caller shows, for a reader who may refresh them (`manage`). */
-export function useFreshSubscriptions({ reports }: UsageSnapshot, manage: HeldStats["can"]["manage"]): void {
-	const action = useAction(manage);
-	const oldest = Math.min(...reports.map(({ checkedAt }) => checkedAt));
-	useFresh(
-		reports.length === 0 ? Number.POSITIVE_INFINITY : oldest,
-		manage && (() => action.run((ctx) => manage.refresh({ maxAge: FRESH_MS }, ctx))),
-	);
-}
-
-function Provider({
+/** One provider: its plan or credit, its links, what went wrong, and its limits. */
+function Subscription({
 	report,
-	held,
-	tip,
+	manage,
+	tooltip,
 }: {
 	readonly report: UsageReport;
-	readonly held: HeldStats;
-	readonly tip: TipHandle;
+	readonly manage: UsageHeld["can"]["manage"];
+	readonly tooltip: UsageTooltipHandle;
 }) {
 	const { t, locale } = useMessages(messages);
-	const action = useAction(held);
-	const manage = held.can.manage;
-	const { id, title, manageUrl, plan, credit, windows, error, checkedAt } = report;
+	const action = useAction(manage);
+	const { id, title, manageUrl, plan, credit, windows, checkedAt } = report;
+	const error = report.error ?? action.error;
 	const when = new Date(checkedAt).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" });
 	return (
-		<section aria-label={title} className={styles.provider} data-provider-stats-report={id}>
+		<section aria-label={title} className={styles.provider} data-usage-report={id}>
 			<header className={styles.head}>
 				<h2 className={styles.name}>{title}</h2>
-				<span className={styles.plan}>
-					{credit === undefined ? (
-						plan
-					) : (
-						<span className={styles.balance}>{t("creditLeft", money(credit, locale))}</span>
-					)}
-				</span>
+				{credit === undefined ? (
+					<span className={styles.plan}>{plan}</span>
+				) : (
+					<span className={styles.credit}>{t("creditLeft", formatCredit(credit, locale))}</span>
+				)}
 				{manageUrl === undefined ? null : (
 					<Link
 						aria-label={t("manageOne", title)}
@@ -88,83 +78,23 @@ function Provider({
 					pending={action.pending}
 				/>
 			</header>
-			{error === undefined && action.error === undefined ? null : (
+			{error === undefined ? null : (
 				<Notice.Root className={styles.wide} live={false} semantic="warning">
 					<Notice.Icon />
 					<Notice.Trigger>{checkedAt > 0 ? t("stale", when) : t("failed")}</Notice.Trigger>
 					<Notice.Detail>
-						<span className={styles.detail}>{error ?? action.error}</span>
+						<span className={styles.detail}>{error}</span>
 					</Notice.Detail>
 				</Notice.Root>
 			)}
-			{orderWindows(windows).map((window) => (
-				<Limit key={window.id} tip={tip} window={window} />
+			{orderLimits(windows).map((window) => (
+				<SubscriptionLimit key={window.id} tooltip={tooltip} window={window} />
 			))}
-			{windows.length === 0 && credit === undefined && error === undefined ? (
-				<p className={`${styles.wide} ${styles.note}`}>{t(checkedAt > 0 ? "noLimits" : "loading")}</p>
+			{windows.length === 0 && credit === undefined && report.error === undefined ? (
+				<div className={styles.wide}>
+					<QuietNote>{t(checkedAt > 0 ? "noLimits" : "loading")}</QuietNote>
+				</div>
 			) : null}
 		</section>
 	);
-}
-
-function Limit({ window, tip }: { readonly window: UsageWindow; readonly tip: TipHandle }) {
-	const { t, locale } = useMessages(messages);
-	const now = useMinute();
-	const used = clamp(window.usedPercent);
-	const percent = String(Math.round(used));
-	const pace = paceOf(window, now);
-	const alarm = alarmOf(used, pace);
-	const period = usePeriod(window.period);
-	const { resetsAt } = window;
-	const left = resetsAt === undefined ? undefined : resetsAt - now;
-	const title = `${window.name} ${period}`;
-	const lines: Tip["lines"][number][] = [[t("used"), `${percent}%`]];
-	if (pace !== undefined) lines.push([t("elapsed"), `${Math.round(pace.elapsed)}%`]);
-	if (resetsAt !== undefined)
-		lines.push([
-			t("resets"),
-			new Date(resetsAt).toLocaleString(locale, {
-				weekday: "short",
-				month: "short",
-				day: "numeric",
-				hour: "numeric",
-				minute: "2-digit",
-			}),
-		]);
-	return (
-		<Tooltip.Trigger
-			handle={tip}
-			payload={{ title, lines }}
-			render={
-				// oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- The focus shows the row's tooltip to a keyboard
-				<div className={styles.limit} data-provider-stats-limit={window.id} tabIndex={0} />
-			}
-		>
-			<span className={styles.limitName}>
-				{window.name} <span className={styles.faded}>{period}</span>
-			</span>
-			<span className={styles.gauge}>
-				<Meter.Root aria-label={title} semantic={alarm} value={used}>
-					<Meter.Track>
-						<Meter.Indicator />
-					</Meter.Track>
-				</Meter.Root>
-				{pace === undefined ? null : (
-					<span aria-hidden className={styles.mark} style={{ insetInlineStart: `${pace.elapsed}%` }} />
-				)}
-			</span>
-			<span className={styles.percent} data-alarm={alarm}>
-				{percent}%
-			</span>
-			<span className={styles.reset}>
-				{left === undefined ? null : left <= 0 ? t("resetDue") : t("resetsIn", duration(left))}
-			</span>
-		</Tooltip.Trigger>
-	);
-}
-
-/** "5h", "week": a window's length in words. */
-function usePeriod(period: string): string {
-	const { t } = useMessages(messages);
-	return period === "7d" ? t("week") : period;
 }

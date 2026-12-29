@@ -1,0 +1,21 @@
+/* The page lays itself out by its own width (`@container` in its parts' files): a session's tab is narrow on a wide
+ * screen. */
+.page {
+	container-type: inline-size;
+	inline-size: 100%;
+	max-inline-size: 48rem;
+	margin-inline: auto;
+	padding: var(--semantic-dimension-space-padding-medium);
+	/* The sheet has an inset of its own and takes this one away. */
+	padding-inline: var(--usage-page-inset, var(--semantic-dimension-space-padding-medium));
+	padding-block-start: var(--usage-page-inset, var(--semantic-dimension-space-padding-medium));
+	font: var(--semantic-typography-ui-primary);
+	color: var(--semantic-color-text-primary);
+	font-variant-numeric: tabular-nums;
+}
+
+.tabs {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--semantic-dimension-space-gap-medium);
+}

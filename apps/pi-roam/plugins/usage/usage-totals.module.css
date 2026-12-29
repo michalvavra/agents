@@ -1,0 +1,61 @@
+/* Four totals in a line. */
+.totals {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.total {
+	display: grid;
+	align-content: start;
+	border-radius: var(--semantic-dimension-radius-small);
+}
+
+.total:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
+}
+
+@media (hover: hover) and (pointer: fine) {
+	/* The shadow carries the fill a little past the text. */
+	.total:hover {
+		background: var(--semantic-color-background-fill-ghost-neutral-hover);
+		box-shadow: 0 0 0 var(--semantic-dimension-space-padding-xx-small)
+			var(--semantic-color-background-fill-ghost-neutral-hover);
+	}
+}
+
+.name {
+	color: var(--semantic-color-text-secondary);
+}
+
+.figure {
+	font: var(--semantic-typography-heading-app-4);
+}
+
+/* Under what was paid: what all of it would cost without the subscriptions. */
+.onApi {
+	font: var(--semantic-typography-ui-secondary);
+	color: var(--semantic-color-text-secondary);
+}
+
+@container (inline-size < 34rem) {
+	/* Each as wide as its figures, so the last one's second line fits. */
+	.totals {
+		grid-template-columns: repeat(4, auto);
+		justify-content: space-between;
+	}
+
+	.figure {
+		font: var(--semantic-typography-heading-app-5);
+	}
+
+	.onApi {
+		white-space: nowrap;
+	}
+}
+
+@container (inline-size < 20rem) {
+	.totals {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+}

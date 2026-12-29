@@ -1,0 +1,12 @@
+/* The icon turns while the figures are read. */
+@media (prefers-reduced-motion: no-preference) {
+	.turning svg {
+		animation: turn 1s linear infinite;
+	}
+}
+
+@keyframes turn {
+	to {
+		rotate: 1turn;
+	}
+}
