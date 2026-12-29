@@ -1,0 +1,27 @@
+# Pi Roam plugins
+
+My plugins for Pi Roam, one folder each in `plugins/`. Each has a README of its own.
+
+- [Usage](plugins/usage/README.md): how much of your AI subscriptions is used, and what your sessions used.
+- [Claude Code](plugins/claude-code-provider/README.md): a Claude subscription as a model provider, through the Claude Code CLI.
+- [Antigravity](plugins/antigravity-provider/README.md): a Google Antigravity subscription as a model provider, through its CLI.
+- [Microsoft 365](plugins/microsoft-365/README.md): Outlook mail, calendar and Microsoft Graph for agents and apps.
+
+## Install
+
+Run `pnpm install` in the repository, then add this folder (`apps/pi-roam`) on Pi Roam's **Plugins** page. It is one source with every plugin; turn off those you don't want. After an edit, press **Apply** there.
+
+## Develop
+
+Needs Node 26.15.1 or newer. In this folder:
+
+```bash
+pnpm run check       # types, Pi Roam's rules, and a build of every plugin
+pnpm test            # server and unit tests
+pnpm run test:page   # page tests, in Chrome
+pnpm run test:live   # the real Claude Code and Antigravity CLIs, using quota
+```
+
+- The plugins share one `package.json`. Keep it without `dependencies`: Pi Roam builds a plugin only from packages installed inside this folder, and the workspace installs them at the repository's root.
+- `shared/` holds code that more than one plugin uses. Import it, and other plugins, by relative path.
+- Another repository can use a plugin's contract, for example `michalvavra-pi-roam-plugins/microsoft-365/contract`.
