@@ -1,42 +1,4 @@
-/* The mail to approve. Elanor's tokens only. */
-.facts {
-	display: grid;
-	gap: var(--semantic-dimension-space-gap-x-small);
-	margin: 0;
-
-	&:empty {
-		display: none;
-	}
-}
-
-.fact {
-	display: grid;
-	grid-template-columns: 7rem minmax(0, 1fr);
-	gap: var(--semantic-dimension-space-gap-small);
-
-	& dt {
-		color: var(--semantic-color-text-secondary);
-	}
-
-	& dd {
-		margin: 0;
-		overflow-wrap: anywhere;
-	}
-}
-
-.text,
-.quote {
-	max-block-size: 24rem;
-	margin: 0;
-	overflow: auto;
-	white-space: pre-wrap;
-	overflow-wrap: anywhere;
-}
-
-.quote {
-	color: var(--semantic-color-text-secondary);
-}
-
+/* The card's buttons. Elanor's tokens only. */
 .actions {
 	display: flex;
 	flex-wrap: wrap;

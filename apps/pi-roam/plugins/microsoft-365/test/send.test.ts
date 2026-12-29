@@ -1,10 +1,11 @@
 // Sending on a real server with a real session's worker, Pi's own Secrets and a stand-in for Microsoft: a draft waits
 // for a person, goes as they left it, and never without them.
+
 import assert from "node:assert/strict";
-import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, it } from "node:test";
+import { afterEach, beforeEach, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
 	type Ctx,
@@ -38,7 +39,7 @@ import {
 } from "@earendil-works/pi-roam/v1/testing";
 import type { ConversationView } from "@earendil-works/pi-roam/v1/web";
 import { Microsoft365Kind, type SendPreview } from "../contract.ts";
-import { secretSignIns } from "../sign-in-store.ts";
+import { secretSignInStore } from "../sign-in-store.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const EMAIL = "ann@example.com";
@@ -76,11 +77,7 @@ beforeEach(async () => {
 			body: { contentType: "html", content: "<html><body><div>Hello</div></body></html>" },
 		});
 	};
-	// Loaded as an installed plugin is, apart from Pi Roam's own files: the build refuses Pi's vault API from a Pi Roam
-	// inside the plugin's node_modules.
-	const plugin = join(folder, "microsoft-365");
-	await cp(ROOT, plugin, { recursive: true, filter: (from) => !/\/(node_modules|test)$/.test(from) });
-	t = await testServer({ plugins: [plugin, TEST_MODEL_PROVIDER] }, context);
+	t = await testServer({ plugins: [ROOT, TEST_MODEL_PROVIDER] }, context);
 	owner = await machineOwner(t, context);
 	connection = await t.host.root(async (ctx) => {
 		const vault = (await ctx.get(OneThing, { kind: FileVaultKind.name })).thing;
@@ -90,7 +87,7 @@ beforeEach(async () => {
 		const [row] = (await until(things.list, (list) => list.rows.length > 0, within("the connection", ctx))).rows;
 		return idOf(Microsoft365Kind, row!)!;
 	}, context);
-	await secretSignIns(t.host, connection).keep({
+	await secretSignInStore(t.host, connection).keep({
 		email: EMAIL,
 		clientId: "client",
 		tenant: "tenant",
@@ -110,63 +107,70 @@ afterEach(async () => {
 
 const sends = () => calls.filter(({ path }) => path.endsWith("/send"));
 
-it("waits for a person, and sends the mail as they left it", async () => {
-	const session = await sessionSending({ draft: "d" });
-	const done = send(session);
-	const { request, input } = await asked();
-	assert.deepEqual([input.to, input.subject, input.text], [["petr@example.com"], "Offer", "Hello"]);
-	assert.equal(sends().length, 0, "parked until answered");
-	const { draft, account, digest, cc, bcc, subject } = input;
-	const answer = { draft, account, digest, cc, bcc, subject, to: ["eva@example.com"], text: "Hello Eva" };
-	await as(owner, async (ctx) => (await ctx.get(Request, { request })).answer!({ answer }, ctx));
-	const said = JSON.stringify(await done);
-	assert.equal(sends().length, 1);
-	const patch = calls.find(({ method }) => method === "PATCH")!;
-	assert.match(JSON.stringify(patch.body), /eva@example\.com[\s\S]*<div>Hello Eva<\/div>/);
-	assert.ok(calls.every(({ bearer }) => bearer === "Bearer kept-in-secrets"));
-	assert.match(said, /edited/, "the agent hears it was changed");
-	assert.doesNotMatch(said, /kept-in-secrets/);
+describe("sendDraft", () => {
+	it("waits for a person, and sends the mail as they left it", async () => {
+		const session = await sessionSending({ draft: "d" });
+		const done = send(session);
+		const { request, input } = await asked();
+		assert.deepEqual([input.to, input.subject, input.text], [["petr@example.com"], "Offer", "Hello"]);
+		assert.equal(sends().length, 0, "parked until answered");
+		const { draft, account, digest, cc, bcc, subject } = input;
+		const answer = { draft, account, digest, cc, bcc, subject, to: ["eva@example.com"], text: "Hello Eva" };
+		await as(owner, async (ctx) => (await ctx.get(Request, { request })).answer!({ answer }, ctx));
+		const said = JSON.stringify(await done);
+		assert.equal(sends().length, 1);
+		const patch = calls.find(({ method }) => method === "PATCH")!;
+		assert.match(JSON.stringify(patch.body), /eva@example\.com[\s\S]*<div>Hello Eva<\/div>/);
+		assert.ok(calls.every(({ bearer }) => bearer === "Bearer kept-in-secrets"));
+		assert.match(said, /edited/, "the agent hears it was changed");
+		assert.doesNotMatch(said, /kept-in-secrets/);
+	});
+
+	it("finds the session's connection by itself", async () => {
+		const session = await sessionSending({ connection: undefined, draft: "d" });
+		const done = send(session);
+		const { request } = await asked();
+		const { draft, account, digest, to, cc, bcc, subject, text } = (await asked()).input;
+		const answer = { draft, account, digest, to, cc, bcc, subject, text };
+		await as(owner, async (ctx) => (await ctx.get(Request, { request })).answer!({ answer }, ctx));
+		await done;
+		assert.equal(sends().length, 1);
+	});
+
+	it("sends nothing when the person declines", async () => {
+		const session = await sessionSending({ draft: "d" });
+		const done = send(session);
+		const { request } = await asked();
+		await as(owner, async (ctx) => (await ctx.get(Request, { request })).decline!({}, ctx));
+		assert.match(JSON.stringify(await done), /declined/);
+		assert.equal(sends().length, 0);
+	});
+
+	it("asks even when the agent brings an approval of its own", async () => {
+		const session = await sessionSending({ draft: "d", approval: uuidv7() });
+		const done = send(session);
+		const { request } = await asked();
+		assert.equal(sends().length, 0);
+		await as(owner, async (ctx) => (await ctx.get(Request, { request })).decline!({}, ctx));
+		await done;
+		assert.equal(sends().length, 0);
+	});
 });
 
-it("finds the session's connection by itself", async () => {
-	const session = await sessionSending({ connection: undefined, draft: "d" });
-	const done = send(session);
-	const { request } = await asked();
-	const { draft, account, digest, to, cc, bcc, subject, text } = (await asked()).input;
-	const answer = { draft, account, digest, to, cc, bcc, subject, text };
-	await as(owner, async (ctx) => (await ctx.get(Request, { request })).answer!({ answer }, ctx));
-	await done;
-	assert.equal(sends().length, 1);
-});
-
-it("sends nothing when the person declines", async () => {
-	const session = await sessionSending({ draft: "d" });
-	const done = send(session);
-	const { request } = await asked();
-	await as(owner, async (ctx) => (await ctx.get(Request, { request })).decline!({}, ctx));
-	assert.match(JSON.stringify(await done), /declined/);
-	assert.equal(sends().length, 0);
-});
-
-it("asks even when the agent brings an approval of its own", async () => {
-	const session = await sessionSending({ draft: "d", approval: uuidv7() });
-	const done = send(session);
-	const { request } = await asked();
-	assert.equal(sends().length, 0);
-	await as(owner, async (ctx) => (await ctx.get(Request, { request })).decline!({}, ctx));
-	await done;
-	assert.equal(sends().length, 0);
-});
-
-it("keeps, renews and forgets a sign-in in Secrets", async () => {
-	const store = secretSignIns(t.host, connection);
-	const kept = (await store.read(EMAIL))!;
-	assert.equal(await store.renew({ ...kept, accessToken: "next" }), true);
-	assert.equal((await store.read(EMAIL))?.accessToken, "next");
-	await store.keep({ ...kept, accessToken: "again" });
-	assert.deepEqual([await store.emails(), (await store.read(EMAIL))?.accessToken], [[EMAIL], "again"]);
-	await store.remove(EMAIL);
-	assert.deepEqual([await store.emails(), await store.read(EMAIL), await store.renew(kept)], [[], undefined, false]);
+describe("secretSignInStore", () => {
+	it("keeps, renews and forgets a sign-in in Secrets", async () => {
+		const store = secretSignInStore(t.host, connection);
+		const kept = (await store.read(EMAIL))!;
+		assert.equal(await store.renew({ ...kept, accessToken: "next" }), true);
+		assert.equal((await store.read(EMAIL))?.accessToken, "next");
+		await store.keep({ ...kept, accessToken: "again" });
+		assert.deepEqual([await store.emails(), (await store.read(EMAIL))?.accessToken], [[EMAIL], "again"]);
+		await store.remove(EMAIL);
+		assert.deepEqual(
+			[await store.emails(), await store.read(EMAIL), await store.renew(kept)],
+			[[], undefined, false],
+		);
+	});
 });
 
 /** A session whose model calls send_draft with `args`, then answers "Done.". */
@@ -207,6 +211,7 @@ function send(session: SessionId): Promise<ConversationView> {
 		const feed = await ctx.get(AgentConversation, { session, conversation: main });
 		await withTicks(feed, "send")!.submit({ parts: ["Go."], whenBusy: "steer", requestId: uuidv7() }, ctx);
 		const { view } = withTicks(feed, "read")!;
+		// The feed's view is typed as JSON; the page's type says what is in it.
 		const done = (now: unknown) =>
 			(now as ConversationView | null)?.entries.some(
 				(entry) => entry.kind === "pi.assistant" && JSON.stringify(entry.model).includes("Done."),
@@ -226,6 +231,7 @@ function asked() {
 				const [row] = (await inbox.actionablePage({ limit: 10 }, ctx)).rows;
 				if (row !== undefined) {
 					const view = await (await ctx.get(Request, { request: row.request })).read!({}, ctx);
+					// Only `send` requests are raised here, checked against their schema as they were.
 					return { request: row.request, input: view.input as unknown as SendPreview };
 				}
 				await until(inbox.revision, (now) => now !== revision, within("the approval", ctx));

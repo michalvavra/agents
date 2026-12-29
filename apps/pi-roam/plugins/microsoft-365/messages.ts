@@ -1,6 +1,11 @@
 // Every text people read in the Microsoft 365 plugin.
+
+import { formatNumber } from "@earendil-works/pi-roam/v1";
 import { microsoft365Plugin } from "./plugin.ts";
 
+const MEGABYTE = 1024 * 1024;
+
+/** The plugin's texts, by key. */
 export const messages = microsoft365Plugin.messages({
 	en: {
 		kindTitle: "Plugin",
@@ -28,6 +33,10 @@ export const messages = microsoft365Plugin.messages({
 		sendSubject: "Subject",
 		sendText: "Message",
 		sendAttachments: "Attachments",
+		sendAttachment: (name: string, bytes: number) =>
+			bytes < MEGABYTE
+				? `${name} (${formatNumber(Math.max(1, Math.round(bytes / 1024)))} KB)`
+				: `${name} (${formatNumber(bytes / MEGABYTE, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB)`,
 		sendQuote: "Quoted below",
 		sendQuoteCut: "Shortened here. The whole mail is in Outlook.",
 		sendFormatted:

@@ -9,17 +9,3 @@
 	padding: 0;
 	list-style: none;
 }
-
-.account {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: var(--semantic-dimension-space-gap-medium);
-	padding-block: var(--semantic-dimension-space-padding-small);
-}
-
-.email {
-	flex: 1;
-	min-inline-size: 0;
-	overflow-wrap: anywhere;
-}

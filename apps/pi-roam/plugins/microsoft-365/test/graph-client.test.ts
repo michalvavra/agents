@@ -1,0 +1,62 @@
+// Graph calls against a stand-in for Microsoft: which addresses get a token, and when one is renewed.
+
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { graphUrl } from "../graph-client.ts";
+import { bearerOf, EMAIL, jsonAnswer, LATER, microsoftStandIn, newTokenAnswer } from "./microsoft-stand-in.ts";
+
+describe("graphUrl", () => {
+	it("sends a token to Graph alone", () => {
+		assert.equal(
+			graphUrl("me/messages", { $top: "5" }).href,
+			"https://graph.microsoft.com/v1.0/me/messages?%24top=5",
+		);
+		assert.equal(graphUrl("/beta/me").pathname, "/beta/me");
+		assert.equal(graphUrl("https://graph.microsoft.com/v1.0/me?$skip=10").searchParams.get("$skip"), "10");
+		for (const other of [
+			"https://evil.test/me",
+			"http://graph.microsoft.com/me",
+			"https://graph.microsoft.com.evil.test/",
+			"https://graph.microsoft.com@evil.test/",
+		]) {
+			assert.throws(() => graphUrl(other), /Only https:\/\/graph/, other);
+		}
+		assert.equal(graphUrl("//evil.test/me").origin, "https://graph.microsoft.com");
+	});
+});
+
+describe("createGraphClient", () => {
+	it("uses the only account, and an agent's own Authorization never stands", async (t) => {
+		const { graph, sent } = microsoftStandIn(t, LATER, () => jsonAnswer({ ok: true }));
+		const answer = await graph.call({ method: "GET", path: "/me", headers: { authorization: "Bearer mine" } });
+		assert.deepEqual([answer.account, answer.status, answer.body], [EMAIL, 200, { ok: true }]);
+		assert.equal(bearerOf(sent[0]!), "Bearer old");
+		await assert.rejects(graph.call({ method: "GET", path: "/me", account: "leo@example.com" }), /not signed in/);
+	});
+
+	it("renews a sign-in about to run out once for calls side by side, and keeps it", async (t) => {
+		const { graph, sent, store } = microsoftStandIn(t, Date.now(), ({ url }) =>
+			url.includes("/token") ? newTokenAnswer() : jsonAnswer({}),
+		);
+		await Promise.all([graph.call({ method: "GET", path: "/me" }), graph.call({ method: "GET", path: "/me" })]);
+		assert.equal(sent.filter(({ url }) => url.includes("/token")).length, 1);
+		const kept = await store.read(EMAIL);
+		assert.deepEqual([kept?.accessToken, kept?.refreshToken], ["new", "next"]);
+	});
+
+	it("renews after a 401 once, and says to sign in when Microsoft ended it", async (t) => {
+		const renewed = microsoftStandIn(t, LATER, (one) =>
+			one.url.includes("/token") ? newTokenAnswer() : jsonAnswer({}, bearerOf(one) === "Bearer new" ? 200 : 401),
+		);
+		assert.equal((await renewed.graph.call({ method: "GET", path: "/me" })).status, 200);
+		const ended = microsoftStandIn(t, Date.now(), () =>
+			jsonAnswer({ error: "invalid_grant", error_description: "secret words" }, 400),
+		);
+		await assert.rejects(ended.graph.call({ method: "GET", path: "/me" }), (error: Error) => {
+			assert.match(error.message, /signed out/);
+			assert.doesNotMatch(error.message, /secret words/);
+			return true;
+		});
+		assert.deepEqual((await ended.accounts.listAccounts()).accounts, [{ email: EMAIL, signedIn: false }]);
+	});
+});

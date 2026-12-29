@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+- A sign-in still waiting for the browser ends when the plugin is updated or its connection deleted, so the next one no
+  longer finds its port in use.
+- Signing one account in or out no longer blocks the other accounts' buttons.
+- Unread mail and events stop being read once the page that asked is gone.
+
 ## [0.3.3]
 
 - Says "Plugin" at the end of its row in Settings, and as what it is on its own page.

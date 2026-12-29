@@ -1,6 +1,7 @@
 // Microsoft 365's symbol: Microsoft's own one-colour Copilot icon
 // (https://commons.wikimedia.org/wiki/File:Microsoft_365_Copilot_Icon_one-color.svg), centred in a square, in the text
 // colour like Pi's other icons.
+
 import styles from "./microsoft-365-symbol.module.css";
 
 /** Decorative: its name stands beside it. */

@@ -50,11 +50,14 @@ commands on this Mac as you is trusted with it. The approval guards the tools, n
 
 ## Develop
 
-Needs the Node version in `package.json`, and Chrome for the page tests.
+Needs the Node version in the package's `package.json`, and Chrome for the page tests. In the package's folder:
 
 ```sh
-npm install --ignore-scripts
-npm run format
-npm run check
-npm test
+pnpm run check
+pnpm run test
+pnpm run test:page
 ```
+
+`server.ts`, `worker.ts` and `web.tsx` only wire things up; each other file's head says what it holds. What a live Pi
+keeps must stay as it is: the kind's versions (`contract-history.ts`), the sign-ins' JSON (`sign-in-store.ts`), the
+approvals' memos (`write-approval.ts`, `send-approval.ts`) and the draft's digest (`mail-drafts.ts`).

@@ -1,22 +1,26 @@
-// The connection's Settings part: each account with its sign-in. Signing in opens Microsoft's page through a link the
-// person presses (no popup to block), and the list is read again until it is done.
-import { Button, ButtonLink, Text } from "@earendil-works/elanor-react";
+// The connection's Settings part: its accounts, each a row with its own sign-in. While a person signs in at Microsoft,
+// in another tab, the list is read again until it is done.
+
+import { Text } from "@earendil-works/elanor-react";
 import { ErrorLine, type ThingSettingsProps, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { useCallback, useEffect, useState } from "react";
+import { AccountRow } from "./account-row.tsx";
 import styles from "./connection-settings.module.css";
 import type { Accounts, Microsoft365Kind } from "./contract.ts";
 import { messages } from "./messages.ts";
 
 const READ_AGAIN_MS = 2_000;
 
-export function ConnectionSettings({ held, readOnly }: ThingSettingsProps<typeof Microsoft365Kind, readonly []>) {
+/** The sign-in a person was given the page of: the connection has one waiting at a time. */
+type OpenedSignIn = { readonly email: string; readonly url: string };
+
+/** The accounts of a connection, and Sign in and Sign out for those who may manage it. */
+export function ConnectionSettings({ held, readOnly }: ThingSettingsProps<typeof Microsoft365Kind>) {
 	const { t } = useMessages(messages);
-	const { view } = held.can;
-	const manage = readOnly ? undefined : held.can.manage;
+	const { view, manage } = held.can;
 	const reading = useAction(held);
-	const acting = useAction(held);
 	const [listed, setListed] = useState<Accounts>();
-	const [opened, setOpened] = useState<{ readonly email: string; readonly url: string }>();
+	const [opened, setOpened] = useState<OpenedSignIn>();
 	const { overlap } = reading;
 	const load = useCallback(async () => {
 		if (view === undefined) return;
@@ -37,16 +41,6 @@ export function ConnectionSettings({ held, readOnly }: ThingSettingsProps<typeof
 		return () => clearInterval(every);
 	}, [waiting, load]);
 	if (view === undefined) return null;
-	const signIn = async (email: string) => {
-		if (manage === undefined) return;
-		const result = await acting.run((ctx) => manage.startSignIn({ email }, ctx));
-		if (result.kind === "done") setOpened({ email, url: result.value.url });
-	};
-	const signOut = async (email: string) => {
-		if (manage === undefined) return;
-		const result = await acting.run((ctx) => manage.signOut({ email }, ctx));
-		if (result.kind === "done") await load();
-	};
 	return (
 		<div className={styles.settings}>
 			{listed === undefined ? (
@@ -58,32 +52,23 @@ export function ConnectionSettings({ held, readOnly }: ThingSettingsProps<typeof
 						<Text>{t("noAccounts", listed.configPath)}</Text>
 					)}
 					<ul aria-label={t("accounts")} className={styles.accounts}>
-						{listed.accounts.map(({ email, signedIn }) => (
-							<li className={styles.account} key={email}>
-								<span className={styles.email}>{email}</span>
-								<Text>{signedIn ? t("signedIn") : t("signedOut")}</Text>
-								{manage !== undefined &&
-									(signedIn ? (
-										<Button onClick={() => signOut(email)} pending={acting.pending}>
-											{t("signOut")}
-										</Button>
-									) : opened?.email === email ? (
-										<ButtonLink hierarchy="primary" href={opened.url} rel="noreferrer" target="_blank">
-											{t("openSignIn")}
-										</ButtonLink>
-									) : (
-										<Button hierarchy="primary" onClick={() => signIn(email)} pending={acting.pending}>
-											{t("signIn")}
-										</Button>
-									))}
-							</li>
+						{listed.accounts.map((account) => (
+							<AccountRow
+								account={account}
+								held={held}
+								key={account.email}
+								manage={readOnly ? undefined : manage}
+								onSignedOut={load}
+								onSignInOpened={(url) => setOpened({ email: account.email, url })}
+								signInUrl={opened?.email === account.email ? opened.url : undefined}
+							/>
 						))}
 					</ul>
 					{waiting && <Text>{t("signInHint")}</Text>}
 					<Text>{t("kept")}</Text>
 				</>
 			)}
-			<ErrorLine text={acting.error ?? reading.error} />
+			<ErrorLine text={reading.error} />
 		</div>
 	);
 }

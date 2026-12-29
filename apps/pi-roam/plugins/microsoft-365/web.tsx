@@ -1,4 +1,5 @@
 // Microsoft 365 on the page: its Settings part, and the approvals of an agent's mail and change.
+
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import { requestForm, thingPage } from "@earendil-works/pi-roam/v1/web";
 import { ConnectionSettings } from "./connection-settings.tsx";
