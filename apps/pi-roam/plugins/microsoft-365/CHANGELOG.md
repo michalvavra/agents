@@ -1,0 +1,29 @@
+# Changelog
+
+## [0.3.3]
+
+- Says "Plugin" at the end of its row in Settings, and as what it is on its own page.
+
+## [0.3.2]
+
+- Microsoft 365's current (Copilot) icon, in one colour like Pi's other icons.
+
+## [0.3.1]
+
+- Microsoft 365's own icon.
+
+## [0.3.0]
+
+- A search gives what the mails say (`texts`) and takes `since`: what is new, or finding and reading a mail, is one call.
+- Tools find the connection by themselves. Outlook links come only when asked for.
+- Many calls at once no longer fail: they take turns, and one Microsoft had no room for is made again.
+
+## [0.2.0]
+
+- Sign-ins are kept encrypted in Pi's vault, no longer in files shared with the pi extension: sign in once more.
+- Mail tools: search, read a conversation, draft, reply. A draft needs no approval.
+- Sending shows the email itself, to edit, send or decline.
+
+## [0.1.0]
+
+- Graph reads, approved writes, unread mail and events for apps, sign-in shared with the pi extension.

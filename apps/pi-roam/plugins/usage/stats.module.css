@@ -1,0 +1,571 @@
+/* The Provider stats page, in Elanor's tokens only, so it follows the theme. It lays itself out by its own width: a
+ * session's tab is narrow on a wide screen. */
+.page {
+	container-type: inline-size;
+	inline-size: 100%;
+	max-inline-size: 48rem;
+	margin-inline: auto;
+	padding: var(--semantic-dimension-space-padding-medium);
+	font: var(--semantic-typography-ui-primary);
+	color: var(--semantic-color-text-primary);
+	font-variant-numeric: tabular-nums;
+
+	--stats-colour-1: var(--semantic-color-background-fill-data-viz-100);
+	--stats-colour-2: var(--semantic-color-background-fill-data-viz-200);
+	--stats-colour-3: var(--semantic-color-background-fill-data-viz-500);
+	--stats-colour-4: var(--semantic-color-background-fill-data-viz-700);
+	--stats-colour-5: var(--semantic-color-background-fill-data-viz-400);
+	--stats-colour-6: var(--semantic-color-background-fill-data-viz-600);
+	--stats-colour-other: var(--semantic-color-background-fill-data-viz-1000);
+}
+
+.tabs,
+.section,
+.breakdown,
+.calendarBlock {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--semantic-dimension-space-gap-medium);
+}
+
+.bar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.note,
+.faded,
+.reset,
+.plan {
+	color: var(--semantic-color-text-secondary);
+}
+
+.note {
+	margin: 0;
+	font: var(--semantic-typography-ui-secondary);
+	text-wrap: pretty;
+}
+
+/* One grid for every provider, its columns handed down: name, bar, percent, reset, button. */
+.limits {
+	display: grid;
+	grid-template-columns: fit-content(14rem) minmax(4rem, 1fr) auto auto auto;
+	column-gap: var(--semantic-dimension-space-gap-medium);
+	row-gap: var(--semantic-dimension-space-gap-large);
+}
+
+.provider,
+.head,
+.limit {
+	display: grid;
+	grid-column: 1 / -1;
+	grid-template-columns: subgrid;
+	align-items: center;
+}
+
+.head {
+	margin-block-end: var(--semantic-dimension-space-padding-x-small);
+	padding-block-end: var(--semantic-dimension-space-padding-xx-small);
+	border-block-end: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
+}
+
+.name {
+	margin: 0;
+	font: var(--semantic-typography-ui-label);
+}
+
+.balance {
+	font: var(--semantic-typography-ui-label);
+	color: var(--semantic-color-text-primary);
+}
+
+.manage {
+	display: inline-flex;
+	grid-column: 3 / -2;
+	align-items: center;
+	justify-self: end;
+	gap: var(--semantic-dimension-space-gap-xx-small);
+	color: var(--semantic-color-text-secondary);
+	text-decoration: none;
+}
+
+.head > button {
+	grid-column: -2 / -1;
+}
+
+/* What a provider says across its columns: a notice, words in place of limits. */
+.wide {
+	grid-column: 1 / -1;
+	margin-block: var(--semantic-dimension-space-padding-x-small);
+}
+
+.limit {
+	min-block-size: var(--semantic-dimension-size-large);
+	border-radius: var(--semantic-dimension-radius-small);
+}
+
+.limitName {
+	min-inline-size: 0;
+	overflow: clip;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.gauge {
+	position: relative;
+}
+
+/* How much of the time has passed, standing out over and under the bar. */
+.mark {
+	position: absolute;
+	inset-block: calc(-1 * var(--semantic-dimension-space-padding-xx-small));
+	inline-size: var(--semantic-dimension-space-padding-xxx-small);
+	translate: -50% 0;
+	background: var(--semantic-color-icon-primary);
+}
+
+.percent,
+.reset {
+	text-align: end;
+	white-space: nowrap;
+}
+
+[data-alarm="warning"] {
+	color: var(--semantic-color-text-warning);
+}
+
+[data-alarm="negative"] {
+	color: var(--semantic-color-text-negative);
+}
+
+/* Two lines a header (name + plan, then Manage + refresh) and a limit (name + bar, then percent + reset). */
+@container (inline-size < 34rem) {
+	.limits {
+		/* Four tracks keep percent and reset in separate columns so they never overlap, even at 300px. */
+		grid-template-columns: fit-content(min(9rem, 39cqi)) auto minmax(0, 1fr) auto;
+		column-gap: var(--semantic-dimension-space-gap-small);
+	}
+
+	.head {
+		row-gap: var(--semantic-dimension-space-gap-x-small);
+		padding-block-end: var(--semantic-dimension-space-padding-x-small);
+	}
+
+	.plan {
+		grid-area: 1 / 2 / auto / -1;
+	}
+
+	/* 40px touch targets pulled back vertically so the header stays compact. */
+	.manage {
+		grid-area: 2 / 2 / auto / -2;
+		justify-self: start;
+		min-block-size: var(--semantic-dimension-size-large);
+		margin-block: calc(-1 * var(--semantic-dimension-space-padding-medium));
+	}
+
+	.head > button {
+		grid-area: 2 / -2 / auto / -1;
+		justify-self: end;
+		block-size: var(--semantic-dimension-size-large);
+		inline-size: var(--semantic-dimension-size-large);
+		margin-block: calc(-1 * var(--semantic-dimension-space-padding-medium));
+		margin-inline-end: calc(-1 * var(--semantic-dimension-space-padding-medium));
+	}
+
+	.bar > button {
+		block-size: var(--semantic-dimension-size-large);
+		inline-size: var(--semantic-dimension-size-large);
+		margin-block: calc(-1 * var(--semantic-dimension-space-padding-medium));
+	}
+
+	/* A long name goes on beside the figures' line; nothing of it is cut. */
+	.limitName {
+		grid-row: 1 / span 2;
+		align-self: start;
+		white-space: normal;
+	}
+
+	.limit {
+		/* The bar's line is as high as the name beside it. */
+		grid-template-rows: minmax(1lh, auto) auto;
+		row-gap: var(--semantic-dimension-space-gap-xx-small);
+		padding-block: var(--semantic-dimension-space-padding-x-small);
+	}
+
+	.gauge {
+		grid-column: 2 / -1;
+	}
+
+	.percent {
+		grid-area: 2 / 2;
+		justify-self: start;
+	}
+
+	.reset {
+		grid-area: 2 / 3 / auto / -1;
+		justify-self: end;
+	}
+}
+
+.detail {
+	display: block;
+	overflow-wrap: anywhere;
+	-webkit-user-select: text;
+	user-select: text;
+}
+
+/* Fade only the overflowing side of a switch that doesn't fit, using Elanor's scroll-area fade length. */
+@property --choice-fade-start {
+	syntax: "<number>";
+	inherits: false;
+	initial-value: 0;
+}
+
+@property --choice-fade-end {
+	syntax: "<number>";
+	inherits: false;
+	initial-value: 0;
+}
+
+@keyframes choiceFade {
+	from {
+		--choice-fade-start: 0;
+		--choice-fade-end: 1;
+	}
+
+	10%,
+	90% {
+		--choice-fade-start: 1;
+		--choice-fade-end: 1;
+	}
+
+	to {
+		--choice-fade-start: 1;
+		--choice-fade-end: 0;
+	}
+}
+
+/* Scrolls a switch sideways inside itself when it exceeds the page width, instead of scrolling the page. */
+.choiceScroll {
+	display: flex;
+	justify-self: start;
+	max-inline-size: 100%;
+	min-inline-size: 0;
+	overflow-x: auto;
+	overscroll-behavior-x: contain;
+	scrollbar-width: none;
+	animation: choiceFade linear;
+	animation-timeline: scroll(self inline);
+	mask-image: linear-gradient(
+		to right,
+		transparent,
+		var(--semantic-color-background-canvas)
+			calc(var(--choice-fade-start) * var(--semantic-dimension-size-scroll-area-fade)),
+		var(--semantic-color-background-canvas)
+			calc(100% - var(--choice-fade-end) * var(--semantic-dimension-size-scroll-area-fade)),
+		transparent
+	);
+}
+
+.choiceScroll:dir(rtl) {
+	mask-image: linear-gradient(
+		to left,
+		transparent,
+		var(--semantic-color-background-canvas)
+			calc(var(--choice-fade-start) * var(--semantic-dimension-size-scroll-area-fade)),
+		var(--semantic-color-background-canvas)
+			calc(100% - var(--choice-fade-end) * var(--semantic-dimension-size-scroll-area-fade)),
+		transparent
+	);
+}
+
+.choice {
+	display: flex;
+	flex: none;
+}
+
+.choice > * {
+	flex: none;
+	white-space: nowrap;
+}
+
+@container (inline-size < 34rem) {
+	/* Tighter gap lets the 5-way switch fit standard phone widths before needing to scroll. */
+	.choice {
+		gap: var(--semantic-dimension-space-control-gap-small);
+	}
+}
+
+.totals {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.total {
+	display: grid;
+	align-content: start;
+	border-radius: var(--semantic-dimension-radius-small);
+}
+
+.total strong {
+	font: var(--semantic-typography-heading-app-4);
+}
+
+@container (inline-size < 34rem) {
+	/* Each as wide as its figures, so the last one's second line fits. */
+	.totals {
+		grid-template-columns: repeat(4, auto);
+		justify-content: space-between;
+	}
+
+	.onApi {
+		white-space: nowrap;
+	}
+
+	.total strong {
+		font: var(--semantic-typography-heading-app-5);
+	}
+}
+
+@container (inline-size < 20rem) {
+	.totals {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+}
+
+/* Under what was paid: what all of it would cost without the subscriptions. */
+.onApi {
+	font: var(--semantic-typography-ui-secondary);
+	color: var(--semantic-color-text-secondary);
+}
+
+.calendar {
+	display: grid;
+	grid-template-columns: auto repeat(var(--weeks), var(--semantic-dimension-size-icon-small));
+	justify-content: start;
+	grid-template-rows: auto repeat(7, var(--semantic-dimension-size-icon-small));
+	gap: var(--semantic-dimension-space-gap-xx-small);
+}
+
+.month,
+.weekday {
+	font: var(--semantic-typography-ui-secondary);
+	color: var(--semantic-color-text-secondary);
+	white-space: nowrap;
+}
+
+.month {
+	grid-row: 1;
+	/* A name is wider than its week: it reaches over the next ones. */
+	inline-size: 0;
+}
+
+.weekday {
+	grid-column: 1;
+	align-self: center;
+	line-height: 1;
+	padding-inline-end: var(--semantic-dimension-space-padding-xx-small);
+}
+
+.day {
+	padding: 0;
+	border: 0;
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-fill-secondary);
+}
+
+.day[data-used] {
+	background: color-mix(in oklab, var(--colour) var(--strength), var(--semantic-color-background-fill-secondary));
+}
+
+.day[data-outside] {
+	opacity: 0.4;
+}
+
+.keys {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--semantic-dimension-space-gap-xx-small) var(--semantic-dimension-space-gap-medium);
+	font: var(--semantic-typography-ui-secondary);
+	color: var(--semantic-color-text-secondary);
+}
+
+.key,
+.rowName {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+	min-inline-size: 0;
+}
+
+.swatch {
+	flex: none;
+	inline-size: var(--semantic-dimension-size-icon-small);
+	block-size: var(--semantic-dimension-size-icon-small);
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--colour);
+}
+
+/* The button that opens a line, or its room on a line that has none, so names line up. */
+.fold {
+	flex: none;
+	min-inline-size: calc(var(--semantic-dimension-size-icon) + 2 * var(--semantic-dimension-space-padding-xxx-small));
+	margin-block: calc(-1 * var(--semantic-dimension-space-padding-x-small));
+}
+
+.fold[aria-expanded="true"] svg {
+	rotate: 90deg;
+}
+
+.rowText {
+	display: inline-flex;
+	align-items: baseline;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.aside {
+	font: var(--semantic-typography-ui-secondary);
+	color: var(--semantic-color-text-secondary);
+}
+
+.tableScroll {
+	overscroll-behavior-x: contain;
+}
+
+.table tr[data-opens] {
+	cursor: pointer;
+}
+
+/* A line under the one that opened it, its name under that one's. */
+.table tr[data-part] .rowName {
+	padding-inline-start: calc(var(--semantic-dimension-size-icon) + 2 * var(--semantic-dimension-space-gap-medium));
+	color: var(--semantic-color-text-secondary);
+}
+
+.table {
+	inline-size: 100%;
+	border-collapse: collapse;
+}
+
+.table :is(th, td) {
+	padding-block: var(--semantic-dimension-space-padding-x-small);
+	padding-inline: var(--semantic-dimension-space-padding-large) 0;
+	font: inherit;
+	text-align: end;
+	white-space: nowrap;
+}
+
+/* Wide tables let the name column take the rest; narrow ones overflow into Table.Container with no ellipsis. */
+.table :is(th, td):first-child {
+	inline-size: 100%;
+	padding-inline-start: 0;
+	text-align: start;
+}
+
+@container (inline-size < 34rem) {
+	/* Stack the muted aside under the name and tighten gaps so most phone tables fit without scrolling. */
+	.rowName {
+		gap: var(--semantic-dimension-space-gap-x-small);
+	}
+
+	.rowText {
+		display: grid;
+		gap: 0;
+	}
+
+	.table :is(th, td) {
+		padding-inline-start: var(--semantic-dimension-space-padding-small);
+	}
+
+	.table :is(th, td):first-child {
+		padding-inline-start: 0;
+	}
+
+	.table tr[data-part] .rowName {
+		padding-inline-start: calc(var(--semantic-dimension-size-small) + var(--semantic-dimension-space-gap-x-small));
+	}
+
+	/* 40px tall fold button stays flush inside its row's padding so adjacent rows don't overlap. */
+	button.fold {
+		block-size: var(--semantic-dimension-size-large);
+	}
+}
+
+.table thead th {
+	font: var(--semantic-typography-ui-secondary);
+	color: var(--semantic-color-text-secondary);
+}
+
+.table tbody tr {
+	border-block-start: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
+}
+
+:is(.limit, .total, .day, .table tr):focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
+}
+
+@media (hover: hover) and (pointer: fine) {
+	/* The shadow carries the fill a little past the text. */
+	:is(.limit, .total):hover {
+		background: var(--semantic-color-background-fill-ghost-neutral-hover);
+		box-shadow: 0 0 0 var(--semantic-dimension-space-padding-xx-small)
+			var(--semantic-color-background-fill-ghost-neutral-hover);
+	}
+
+	.table tbody tr:hover {
+		background: var(--semantic-color-background-fill-ghost-neutral-hover);
+	}
+
+	.day:hover {
+		outline: var(--semantic-dimension-border-width-small) solid var(--semantic-color-text-primary);
+	}
+
+	.manage:hover {
+		color: var(--semantic-color-text-primary);
+		text-decoration: underline;
+	}
+}
+
+/* A tooltip: a title over names and values in two columns. */
+.tip {
+	display: grid;
+	grid-template-columns: auto auto;
+	column-gap: var(--semantic-dimension-space-gap-large);
+	row-gap: var(--semantic-dimension-space-gap-xx-small);
+	font-variant-numeric: tabular-nums;
+}
+
+.tip > :not(.tipLine) {
+	grid-column: 1 / -1;
+}
+
+.tip > strong {
+	font: var(--semantic-typography-ui-label);
+}
+
+.tipLine {
+	display: contents;
+}
+
+.tipLine > :first-child {
+	color: var(--semantic-color-text-secondary);
+}
+
+.tipLine > :last-child {
+	text-align: end;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.turning svg {
+		animation: turn 1s linear infinite;
+	}
+}
+
+@keyframes turn {
+	to {
+		rotate: 1turn;
+	}
+}

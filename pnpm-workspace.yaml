@@ -1,3 +1,5 @@
+packages:
+  - apps/pi-roam
 nodeLinker: hoisted
 allowBuilds:
   esbuild: false

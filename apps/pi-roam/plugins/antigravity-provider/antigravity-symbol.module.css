@@ -1,0 +1,6 @@
+.symbol {
+	display: block;
+	flex: none;
+	inline-size: var(--semantic-dimension-size-icon);
+	block-size: var(--semantic-dimension-size-icon);
+}

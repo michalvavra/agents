@@ -1,0 +1,73 @@
+## [0.3.3]
+
+### Changed
+
+- Tells Provider stats that a subscription covers its answers.
+
+## [0.3.2]
+
+### Changed
+
+- Gives Provider stats a link to manage the subscription.
+
+## [0.3.1]
+
+### Changed
+
+- Reports its usage to the Provider stats plugin, which replaces Subscriptions.
+
+## [0.3.0]
+
+### Fixed
+
+- The provider kind evolves its `cliStatus` state (a new kind version), so things made under the old contract rebind after the update.
+
+### Added
+
+- Settings show the CLI's version, its path, the account and the plan, each in a row of its own.
+
+### Changed
+
+- The status line has Radius's dot, green when signed in, and names the CLI.
+
+## [0.2.4]
+
+### Changed
+
+- Says "Custom provider" instead of "Plugin" beside its name among the model providers in Settings.
+- Settings show the CLI's version, its path, the account and the plan, each in a row of its own, below Models, Models last refreshed and Refresh models as Radius has it.
+- The provider contributes Claude's usage to the Subscriptions overview (Anthropic's usage endpoint with Claude Code's sign-in).
+- The plugin depends on `michalvavra-subscriptions` (`file:../subscriptions`): run `npm install --ignore-scripts --install-links` here too.
+
+## [0.2.3]
+
+### Changed
+
+- Says "Plugin" beside its name among the model providers in Settings.
+
+## [0.2.2]
+
+### Added
+
+- Claude's symbol as the provider's icon.
+
+## [0.2.1]
+
+### Changed
+
+- Shown as "Claude Code". A provider seeded before keeps its name until renamed.
+
+## [0.2.0]
+
+### Changed
+
+- No "Default (…)" row: the model it stood for is listed by its own name. A session still set to it needs another model.
+
+## [0.1.0]
+
+### Added
+
+- Claude Code provider model-provider kind for Pi Roam, seeded in Global.
+- Official Claude Code CLI login status, model discovery and refresh in Settings.
+- The upstream stream-json transport on session workers, with route metadata preserved across Roam's server/worker boundary.
+- Prompt cache settings and warm Claude process cleanup.

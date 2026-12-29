@@ -11,12 +11,14 @@
 	"license": "MIT-0",
 	"packageManager": "pnpm@12.14.0",
 	"scripts": {
-		"test": "pnpm run test:coding-agent",
+		"test": "pnpm run test:coding-agent && pnpm --filter michalvavra-pi-roam-plugins test",
 		"test:coding-agent": "node --test apps/pi-coding-agent/test/*.test.ts",
+		"test:roam": "pnpm --filter michalvavra-pi-roam-plugins test",
+		"test:roam:page": "pnpm --filter michalvavra-pi-roam-plugins test:page",
 		"lint": "oxlint",
 		"format": "oxfmt",
 		"format:check": "oxfmt --check",
-		"check": "pnpm run lint && pnpm run format:check"
+		"check": "pnpm run lint && pnpm run format:check && pnpm --filter michalvavra-pi-roam-plugins check"
 	},
 	"files": [
 		"apps/pi-coding-agent/**/*",

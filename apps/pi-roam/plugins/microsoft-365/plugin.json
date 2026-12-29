@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "michalvavra.microsoft-365",
+	"version": "0.3.3",
+	"title": "Microsoft 365",
+	"icon": "inbox",
+	"description": "Outlook mail, calendar and the rest of Microsoft Graph for agents and apps. Sign-ins are kept in Pi's vault. Agents read and draft freely; a person sees, edits and approves each email, and approves every other change."
+}

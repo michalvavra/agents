@@ -1,0 +1,241 @@
+// Sending on a real server with a real session's worker, Pi's own Secrets and a stand-in for Microsoft: a draft waits
+// for a person, goes as they left it, and never without them.
+import assert from "node:assert/strict";
+import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import {
+	type Ctx,
+	BACKGROUND_CONTEXT as context,
+	idOf,
+	type PiRoamPrincipal,
+	Request,
+	RequestInbox,
+	type SessionId,
+	sessionOf,
+	type ThingId,
+	ThingsList,
+	until,
+	uuidv7,
+	withTicks,
+} from "@earendil-works/pi-roam/v1";
+import { Project } from "@earendil-works/pi-roam/v1/coding";
+import { FileVaultKind } from "@earendil-works/pi-roam/v1/secrets";
+import { makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
+import { AgentConversation, AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import {
+	callAnswer,
+	ids,
+	owner as machineOwner,
+	type PagePerson,
+	TEST_MODEL_PROVIDER,
+	type TestServer,
+	testModelProvider,
+	testServer,
+	within,
+} from "@earendil-works/pi-roam/v1/testing";
+import type { ConversationView } from "@earendil-works/pi-roam/v1/web";
+import { Microsoft365Kind, type SendPreview } from "../contract.ts";
+import { secretSignIns } from "../sign-in-store.ts";
+
+const ROOT = fileURLToPath(new URL("../", import.meta.url));
+const EMAIL = "ann@example.com";
+const HOME = process.env.HOME;
+const realFetch = globalThis.fetch;
+
+let t: TestServer;
+let folder: string;
+let owner: PagePerson;
+let connection: ThingId;
+let calls: { readonly method: string; readonly path: string; readonly body: unknown; readonly bearer: string | null }[];
+
+beforeEach(async () => {
+	folder = await mkdtemp(join(tmpdir(), "ms365-send-"));
+	await mkdir(join(folder, ".pi", "microsoft-365"), { recursive: true });
+	await writeFile(
+		join(folder, ".pi", "microsoft-365", "config.json"),
+		JSON.stringify({ accounts: [{ email: EMAIL, client_id: "client", tenant: "tenant" }] }),
+	);
+	process.env.HOME = folder;
+	calls = [];
+	globalThis.fetch = async (input, init) => {
+		const url = new URL(input instanceof globalThis.Request ? input.url : String(input));
+		if (url.origin !== "https://graph.microsoft.com") return realFetch(input, init);
+		const method = init?.method ?? "GET";
+		const bearer = new Headers(init?.headers).get("Authorization");
+		calls.push({ method, path: url.pathname, body: init?.body && JSON.parse(String(init.body)), bearer });
+		if (url.pathname.endsWith("/send")) return new Response(null, { status: 202 });
+		if (url.pathname.endsWith("/attachments")) return Response.json({ value: [] });
+		return Response.json({
+			id: "d",
+			isDraft: true,
+			subject: "Offer",
+			toRecipients: [{ emailAddress: { address: "petr@example.com" } }],
+			body: { contentType: "html", content: "<html><body><div>Hello</div></body></html>" },
+		});
+	};
+	// Loaded as an installed plugin is, apart from Pi Roam's own files: the build refuses Pi's vault API from a Pi Roam
+	// inside the plugin's node_modules.
+	const plugin = join(folder, "microsoft-365");
+	await cp(ROOT, plugin, { recursive: true, filter: (from) => !/\/(node_modules|test)$/.test(from) });
+	t = await testServer({ plugins: [plugin, TEST_MODEL_PROVIDER] }, context);
+	owner = await machineOwner(t, context);
+	connection = await t.host.root(async (ctx) => {
+		const vault = (await ctx.get(OneThing, { kind: FileVaultKind.name })).thing;
+		await until(vault, (id) => id !== "", within("the file vault", ctx));
+		const pi = await (await ctx.get(Things, {})).pi({}, ctx);
+		const things = await ctx.get(ThingsList, { workspace: pi, kind: Microsoft365Kind.name, from: "" });
+		const [row] = (await until(things.list, (list) => list.rows.length > 0, within("the connection", ctx))).rows;
+		return idOf(Microsoft365Kind, row!)!;
+	}, context);
+	await secretSignIns(t.host, connection).keep({
+		email: EMAIL,
+		clientId: "client",
+		tenant: "tenant",
+		scopes: ["Mail.Send"],
+		accessToken: "kept-in-secrets",
+		refreshToken: "again",
+		expiresAt: Date.now() + 3_600_000,
+	});
+});
+
+afterEach(async () => {
+	await t?.close(context);
+	globalThis.fetch = realFetch;
+	process.env.HOME = HOME;
+	await rm(folder, { recursive: true, force: true });
+});
+
+const sends = () => calls.filter(({ path }) => path.endsWith("/send"));
+
+it("waits for a person, and sends the mail as they left it", async () => {
+	const session = await sessionSending({ draft: "d" });
+	const done = send(session);
+	const { request, input } = await asked();
+	assert.deepEqual([input.to, input.subject, input.text], [["petr@example.com"], "Offer", "Hello"]);
+	assert.equal(sends().length, 0, "parked until answered");
+	const { draft, account, digest, cc, bcc, subject } = input;
+	const answer = { draft, account, digest, cc, bcc, subject, to: ["eva@example.com"], text: "Hello Eva" };
+	await as(owner, async (ctx) => (await ctx.get(Request, { request })).answer!({ answer }, ctx));
+	const said = JSON.stringify(await done);
+	assert.equal(sends().length, 1);
+	const patch = calls.find(({ method }) => method === "PATCH")!;
+	assert.match(JSON.stringify(patch.body), /eva@example\.com[\s\S]*<div>Hello Eva<\/div>/);
+	assert.ok(calls.every(({ bearer }) => bearer === "Bearer kept-in-secrets"));
+	assert.match(said, /edited/, "the agent hears it was changed");
+	assert.doesNotMatch(said, /kept-in-secrets/);
+});
+
+it("finds the session's connection by itself", async () => {
+	const session = await sessionSending({ connection: undefined, draft: "d" });
+	const done = send(session);
+	const { request } = await asked();
+	const { draft, account, digest, to, cc, bcc, subject, text } = (await asked()).input;
+	const answer = { draft, account, digest, to, cc, bcc, subject, text };
+	await as(owner, async (ctx) => (await ctx.get(Request, { request })).answer!({ answer }, ctx));
+	await done;
+	assert.equal(sends().length, 1);
+});
+
+it("sends nothing when the person declines", async () => {
+	const session = await sessionSending({ draft: "d" });
+	const done = send(session);
+	const { request } = await asked();
+	await as(owner, async (ctx) => (await ctx.get(Request, { request })).decline!({}, ctx));
+	assert.match(JSON.stringify(await done), /declined/);
+	assert.equal(sends().length, 0);
+});
+
+it("asks even when the agent brings an approval of its own", async () => {
+	const session = await sessionSending({ draft: "d", approval: uuidv7() });
+	const done = send(session);
+	const { request } = await asked();
+	assert.equal(sends().length, 0);
+	await as(owner, async (ctx) => (await ctx.get(Request, { request })).decline!({}, ctx));
+	await done;
+	assert.equal(sends().length, 0);
+});
+
+it("keeps, renews and forgets a sign-in in Secrets", async () => {
+	const store = secretSignIns(t.host, connection);
+	const kept = (await store.read(EMAIL))!;
+	assert.equal(await store.renew({ ...kept, accessToken: "next" }), true);
+	assert.equal((await store.read(EMAIL))?.accessToken, "next");
+	await store.keep({ ...kept, accessToken: "again" });
+	assert.deepEqual([await store.emails(), (await store.read(EMAIL))?.accessToken], [[EMAIL], "again"]);
+	await store.remove(EMAIL);
+	assert.deepEqual([await store.emails(), await store.read(EMAIL), await store.renew(kept)], [[], undefined, false]);
+});
+
+/** A session whose model calls send_draft with `args`, then answers "Done.". */
+async function sessionSending(args: object): Promise<SessionId> {
+	const by = { kind: "person", person: owner.person } as const;
+	const home = await t.host.root(async (ctx) => {
+		const things = await ctx.get(Things, {});
+		const pi = await things.pi({}, ctx);
+		const input = { folder: ids.folder(folder) };
+		return (await makeWorkspace(things, Project, { workspace: pi, name: "Home", input, by }, ctx)).workspace;
+	}, context);
+	const code = `return await tools.michalvavra__microsoft_365__connection__send_draft(${JSON.stringify({ connection, ...args })});`;
+	const provider = await testModelProvider(
+		t,
+		{ workspace: home, by: owner, script: [callAnswer("codemode", { code }), "Done."] },
+		context,
+	);
+	const model = { provider, model: ids.model("faux-1"), thinking: "off" } as const;
+	return t.host.root(async (ctx) => {
+		const things = await ctx.get(Things, {});
+		const made = await makeWorkspace(
+			things,
+			SessionWorkspace,
+			{ workspace: home, name: "Mail", input: { model }, by },
+			ctx,
+		);
+		return sessionOf(made.workspace);
+	}, context);
+}
+
+/** Sends the owner's input to `session`; its conversation once the agent answered. */
+function send(session: SessionId): Promise<ConversationView> {
+	return as(owner, async (ctx) => {
+		const things = await ctx.get(ThingsList, { workspace: session, kind: AgentKind.name, from: "" });
+		const [row] = (await until(things.list, (list) => list.rows.length > 0, within("the agent's row", ctx))).rows;
+		const agent = await ctx.get(AgentKind.contract, { workspace: session, thing: idOf(AgentKind, row!)! });
+		const main = (await until(agent.main, (key) => key !== null, within("the main conversation", ctx)))!;
+		const feed = await ctx.get(AgentConversation, { session, conversation: main });
+		await withTicks(feed, "send")!.submit({ parts: ["Go."], whenBusy: "steer", requestId: uuidv7() }, ctx);
+		const { view } = withTicks(feed, "read")!;
+		const done = (now: unknown) =>
+			(now as ConversationView | null)?.entries.some(
+				(entry) => entry.kind === "pi.assistant" && JSON.stringify(entry.model).includes("Done."),
+			) ?? false;
+		return (await until(view, done, within("the answer", ctx))) as ConversationView;
+	});
+}
+
+/** The approval the owner is asked for: waits for it in their Inbox. */
+function asked() {
+	return as(owner, async (ctx) => {
+		const inbox = await ctx.get(RequestInbox, {});
+		const watching = await inbox.revision.watch(ctx);
+		try {
+			for (;;) {
+				const revision = inbox.revision.value;
+				const [row] = (await inbox.actionablePage({ limit: 10 }, ctx)).rows;
+				if (row !== undefined) {
+					const view = await (await ctx.get(Request, { request: row.request })).read!({}, ctx);
+					return { request: row.request, input: view.input as unknown as SendPreview };
+				}
+				await until(inbox.revision, (now) => now !== revision, within("the approval", ctx));
+			}
+		} finally {
+			await watching.stop();
+		}
+	});
+}
+
+async function as<T>(who: PagePerson, fn: (ctx: Ctx<PiRoamPrincipal>) => Promise<T>): Promise<T> {
+	return (await t.client(who, context)).root(fn, context);
+}

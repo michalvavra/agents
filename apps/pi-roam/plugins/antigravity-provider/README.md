@@ -1,0 +1,49 @@
+# Antigravity
+
+Use a Google Antigravity subscription in Pi Roam through the official Antigravity CLI. Pi Roam keeps conversation history, approvals and tool execution; Antigravity only talks to the model.
+
+## Requirements
+
+- Pi Roam 1.12.0 or newer.
+- The [Antigravity CLI](https://antigravity.google/docs/cli) (`agy`), logged in with `agy login`. Tested with 1.6.4 on macOS.
+
+## Install and use
+
+Add this folder on Pi Roam's **Plugins** page, or run `pi-roam plugin install /path/to/antigravity-provider`.
+The plugin seeds **Antigravity** in Global. Its Settings show the CLI login state and **Refresh models**; pick one of its models in a session's model picker.
+
+The CLI manages authentication. The plugin does not read, copy or store your Google credentials. To change accounts, use `agy logout` and `agy login`, then refresh the models.
+
+`PI_ANTIGRAVITY_COMMAND` names another `agy` executable. Without it, the plugin looks on `PATH`, then in `~/.local/bin`.
+
+## How it works
+
+Pi Roam's tools are served to `agy acp` by an MCP server on the loopback interface, behind a random token. A tool call goes to Pi Roam, which asks for approval and runs it as for any other model.
+
+Each agy process runs in a private temporary folder, not `~/.gemini`. Your agy permission rules, MCP servers, hooks and skills therefore don't apply in Pi Roam sessions. agy's own shell, file-writing and web tools are denied there, and other permission requests are refused, except reading its own data in that folder. The folder is removed when the process ends.
+
+## Subscriptions
+
+The provider contributes Antigravity's usage to Provider stats: `agy usage --json` (the Gemini and Claude & GPT windows, 5 hours and weekly) and the account's plan from `agy acp`.
+
+## Limitations
+
+- The private folder relies on the login being in the system keychain. Where agy keeps it in a file under `~/.gemini`, sessions will ask for a sign-in.
+- agy adds its own system prompt, about 12,000 tokens. Pi Roam's is sent as part of the first message.
+- agy shortens a tool result over about 10 KB and saves the whole to its private folder, where the model reads on. Long results can take an extra step.
+- Editing earlier messages, compaction, or changing tools starts a new agy process that replays the conversation as text.
+- Requests count against your Antigravity quota; costs show as 0.
+
+## Develop
+
+```sh
+npm install --ignore-scripts --install-links
+npm run format
+npm run check
+npm test
+AGY_LIVE=1 npm test   # also talks to the real agy, using quota
+```
+
+## Upstream and license
+
+The ACP transport in `antigravity/` comes from [`EstebanForge/pi-roam-plugins`](https://github.com/EstebanForge/pi-roam-plugins) under the MIT license in `antigravity/LICENSE`; `antigravity/UPSTREAM.md` lists the commit and what differs. The symbol is from [Google's press assets](https://antigravity.google/press).

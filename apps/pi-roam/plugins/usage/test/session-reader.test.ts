@@ -1,0 +1,125 @@
+// The reader on stores made as Pi Roam 1.12 makes them, at rest and in use, and on ones it can't read.
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, beforeEach, test } from "node:test";
+import { SessionReader } from "../session-reader.server.ts";
+
+let data: string;
+const open: DatabaseSync[] = [];
+
+beforeEach(async () => {
+	data = await mkdtemp(join(tmpdir(), "provider stats "));
+	await mkdir(join(data, "workers"));
+	await mkdir(join(data, "server"));
+	const server = new DatabaseSync(join(data, "server", "store.sqlite"));
+	server.exec(`CREATE TABLE "pi.sessions.store:pi.sessions.agents" ("session" TEXT, "location" TEXT)`);
+	const add = server.prepare(`INSERT INTO "pi.sessions.store:pi.sessions.agents" VALUES (?, ?)`);
+	add.run("one", JSON.stringify({ folder: "/home/me/code" }));
+	add.run("two", JSON.stringify({ folder: "/data/scratch/two" }));
+	server.close();
+});
+
+afterEach(async () => {
+	for (const store of open.splice(0)) store.close();
+	await rm(data, { recursive: true });
+});
+
+async function session(name: string, table = "pi.harness.durable:entries"): Promise<DatabaseSync> {
+	await mkdir(join(data, "workers", name));
+	const store = new DatabaseSync(join(data, "workers", name, "store.sqlite"));
+	store.exec(`PRAGMA journal_mode = WAL; CREATE TABLE "${table}" ("id" INTEGER PRIMARY KEY, "record" TEXT)`);
+	return store;
+}
+
+function answer(store: DatabaseSync, id: number, tokens = 100, price = 0.5): void {
+	const message = {
+		role: "assistant",
+		provider: "claude-code",
+		model: "opus",
+		timestamp: 1000 + id,
+		usage: { input: 10, totalTokens: tokens, cacheRead: 90, cost: { total: price } },
+	};
+	store
+		.prepare(`INSERT INTO "pi.harness.durable:entries" VALUES (?, ?)`)
+		.run(id, JSON.stringify({ kind: "pi.assistant", model: [message] }));
+}
+
+test("reads stores at rest and in use, going on where it stopped, and makes no files", async () => {
+	const one = await session("one");
+	answer(one, 1);
+	answer(one, 2, 0);
+	one.exec(`INSERT INTO "pi.harness.durable:entries" VALUES (3, '{"kind":"pi.harness.input"}')`);
+	one.close();
+	const two = await session("two");
+	open.push(two);
+	answer(two, 1);
+	await mkdir(join(data, "workers", "new"));
+
+	const reader = new SessionReader(data, "/home/me", () => 7);
+	const first = await reader.read();
+	assert.deepEqual([first.problems, first.failures], [[], []]);
+	assert.deepEqual(first.answers.map(({ session, folder, at, value }) => [session, folder, at, value]).sort(), [
+		["one", "~/code", 1001, 0.5],
+		["two", "", 1001, 0.5],
+	]);
+	assert.deepEqual(await readdir(join(data, "workers", "one")), ["store.sqlite"]);
+
+	answer(two, 2, 100, 0);
+	const again = await reader.read();
+	assert.equal(again.answers.length, 3);
+	assert.equal(again.answers.find(({ at }) => at === 1002)?.value, 7, "one without a price is priced");
+	assert.equal((await reader.read()).answers.length, 3);
+});
+
+test("says what it couldn't read and keeps the rest", async () => {
+	const one = await session("one");
+	answer(one, 1);
+	one.close();
+	(await session("renamed", "pi.harness.durable:records")).close();
+	await mkdir(join(data, "workers", "broken"));
+	await writeFile(join(data, "workers", "broken", "store.sqlite"), "not a database, but long enough to look at");
+	await rm(join(data, "server", "store.sqlite"));
+
+	const { answers, problems, failures } = await new SessionReader(data, "/home/me", () => 7).read();
+	assert.equal(answers.length, 1);
+	assert.deepEqual(
+		problems.map(({ what, count }) => [what, count]),
+		[
+			["folders", 0],
+			["some", 2],
+		],
+	);
+	assert.equal(failures.length, 3);
+	assert.ok(failures.some(({ error }) => /no such table/.test(String(error))));
+});
+
+test("a changed answer is a failure, not a zero", async () => {
+	const one = await session("one");
+	one.exec(
+		`INSERT INTO "pi.harness.durable:entries" VALUES (1, '{"kind":"pi.assistant","model":[{"model":"opus"}]}')`,
+	);
+	one.close();
+	const { problems } = await new SessionReader(data, "/home/me", () => 7).read();
+	assert.equal(problems[0]?.what, "all");
+	assert.match(problems[0]?.detail ?? "", /no provider, model, time or token count/);
+});
+
+test("no sessions folder is a problem, not a crash", async () => {
+	await rm(join(data, "workers"), { recursive: true });
+	assert.equal((await new SessionReader(data, "/home/me", () => 7).read()).problems[0]?.what, "all");
+});
+
+test("a Pi without sessions yet has no problem", async () => {
+	await rm(join(data, "workers"), { recursive: true });
+	const server = new DatabaseSync(join(data, "server", "store.sqlite"));
+	server.exec(`DELETE FROM "pi.sessions.store:pi.sessions.agents"`);
+	server.close();
+	assert.deepEqual(await new SessionReader(data, "/home/me", () => 7).read(), {
+		answers: [],
+		problems: [],
+		failures: [],
+	});
+});
