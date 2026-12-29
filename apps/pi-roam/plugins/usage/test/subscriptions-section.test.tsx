@@ -50,6 +50,19 @@ describe("a subscription", () => {
 		assert.equal(page.screen.queryByRole("button"), null);
 	});
 
+	it("gives a limit's row room around its text, which stays in line with the heading", async () => {
+		const page = await componentPage({ as: "owner" });
+		page.render(<SubscriptionsSection held={heldUsage([ACME], [])} />);
+		const row = (await page.screen.findByText("10%")).parentElement;
+		const heading = page.screen.getByRole("heading", { name: "Acme" });
+		const head = heading.parentElement?.getBoundingClientRect();
+		assert.ok(row !== null && head !== undefined);
+		const { left, right } = row.getBoundingClientRect();
+		assert.equal(row.firstElementChild?.getBoundingClientRect().left, heading.getBoundingClientRect().left);
+		assert.ok(left < head.left, "the fill begins before the text");
+		assert.equal(right - head.right, head.left - left, "and ends as far after the heading's rule");
+	});
+
 	it("colours only its own percentage when a limit is nearly used up", async () => {
 		const page = await componentPage({ as: "owner" });
 		const reports = [{ ...ACME, windows: [usageLimit("Acme", 5, 97), usageLimit("Acme", 168, 10)] }];

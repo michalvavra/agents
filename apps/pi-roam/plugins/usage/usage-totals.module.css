@@ -1,14 +1,19 @@
-/* Four totals in a line. */
+/* Four totals in a line. The line reaches out by their padding: their fills have room around the figures, which stay in
+ * line with the rest of the page. */
 .totals {
 	display: grid;
 	grid-template-columns: repeat(4, minmax(0, 1fr));
 	gap: var(--semantic-dimension-space-gap-small);
+	margin-block: calc(-1 * var(--semantic-dimension-space-padding-x-small));
+	margin-inline: calc(-1 * var(--semantic-dimension-space-padding-small));
 }
 
 .total {
 	display: grid;
 	align-content: start;
-	border-radius: var(--semantic-dimension-radius-small);
+	padding-block: var(--semantic-dimension-space-padding-x-small);
+	padding-inline: var(--semantic-dimension-space-padding-small);
+	border-radius: var(--semantic-dimension-radius-default);
 }
 
 .total:focus-visible {
@@ -16,11 +21,8 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-	/* The shadow carries the fill a little past the text. */
 	.total:hover {
 		background: var(--semantic-color-background-fill-ghost-neutral-hover);
-		box-shadow: 0 0 0 var(--semantic-dimension-space-padding-xx-small)
-			var(--semantic-color-background-fill-ghost-neutral-hover);
 	}
 }
 
@@ -54,7 +56,7 @@
 	}
 }
 
-@container (inline-size < 20rem) {
+@container (inline-size < 22rem) {
 	.totals {
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}

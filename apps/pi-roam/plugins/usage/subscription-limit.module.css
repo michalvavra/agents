@@ -1,23 +1,25 @@
-/* A row of the subscriptions' grid (`subscriptions-section.module.css` has its columns). */
+/* A row of the subscriptions' grid (`subscriptions-section.module.css` has its columns). It reaches out by its own
+ * padding, so its fill has room around the text and the text stays in line with the provider's heading. */
 .limit {
 	display: grid;
 	grid-column: 1 / -1;
 	grid-template-columns: subgrid;
 	align-items: center;
 	min-block-size: var(--semantic-dimension-size-large);
-	border-radius: var(--semantic-dimension-radius-small);
+	margin-inline: calc(-1 * var(--semantic-dimension-space-padding-small));
+	padding-inline: var(--semantic-dimension-space-padding-small);
+	border-radius: var(--semantic-dimension-radius-default);
 }
 
 .limit:focus-visible {
 	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
+	/* Inside, as the next row begins right below. */
+	outline-offset: calc(-1 * var(--semantic-dimension-border-width-focus-halo));
 }
 
 @media (hover: hover) and (pointer: fine) {
-	/* The shadow carries the fill a little past the text. */
 	.limit:hover {
 		background: var(--semantic-color-background-fill-ghost-neutral-hover);
-		box-shadow: 0 0 0 var(--semantic-dimension-space-padding-xx-small)
-			var(--semantic-color-background-fill-ghost-neutral-hover);
 	}
 
 	/* The row's fill is as light as the empty part of the bar at rest: on it the bar goes on towards the text's colour,

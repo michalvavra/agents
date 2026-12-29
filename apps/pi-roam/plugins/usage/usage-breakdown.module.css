@@ -5,13 +5,18 @@
 	gap: var(--semantic-dimension-space-gap-medium);
 }
 
+/* It clips what reaches out of it, so it reaches out itself, by the padding of the lines' first and last cells. */
 .scroll {
+	max-inline-size: none;
+	margin-inline: calc(-1 * var(--semantic-dimension-space-padding-small));
 	overscroll-behavior-x: contain;
 }
 
+/* Not collapsed: cells of a collapsed table take no corners. */
 .table {
 	inline-size: 100%;
-	border-collapse: collapse;
+	border-collapse: separate;
+	border-spacing: 0;
 }
 
 .table :is(th, td) {
@@ -25,8 +30,12 @@
 /* The name's column takes the rest of a wide table; a narrow one scrolls, no name cut. */
 .table :is(th, td):first-child {
 	inline-size: 100%;
-	padding-inline-start: 0;
+	padding-inline-start: var(--semantic-dimension-space-padding-small);
 	text-align: start;
+}
+
+.table :is(th, td):last-child {
+	padding-inline-end: var(--semantic-dimension-space-padding-small);
 }
 
 .table thead th {

@@ -39,20 +39,26 @@
 	align-items: center;
 	justify-self: end;
 	gap: var(--semantic-dimension-space-gap-xx-small);
+	/* It reaches out by its padding, as the limits' rows do. */
+	margin-inline: calc(-1 * var(--semantic-dimension-space-padding-small));
+	padding-inline: var(--semantic-dimension-space-padding-small);
+	border-radius: var(--semantic-dimension-radius-default);
 	color: var(--semantic-color-text-secondary);
 	text-decoration: none;
 }
 
-.manage:active {
-	color: var(--semantic-color-text-primary);
-	text-decoration: underline;
-}
-
 @media (hover: hover) and (pointer: fine) {
 	.manage:hover {
+		background: var(--semantic-color-background-fill-ghost-neutral-hover);
 		color: var(--semantic-color-text-primary);
-		text-decoration: underline;
+		text-decoration: none;
 	}
+}
+
+.manage:active {
+	background: var(--semantic-color-background-fill-ghost-neutral-active);
+	color: var(--semantic-color-text-primary);
+	text-decoration: none;
 }
 
 .head > button {
@@ -91,13 +97,21 @@
 		grid-area: 1 / 2 / auto / -1;
 	}
 
-	/* 40px touch targets pulled back vertically so the header stays compact. */
 	.manage {
+		position: relative;
 		grid-area: 2 / 2 / auto / -2;
 		justify-self: start;
-		min-block-size: var(--semantic-dimension-size-large);
-		margin-block: calc(-1 * var(--semantic-dimension-space-padding-medium));
 	}
+
+	/* A 40px touch target around the smaller fill, over the header's own space. */
+	.manage::after {
+		content: "";
+		position: absolute;
+		inset-block: calc((100% - var(--semantic-dimension-size-large)) / 2);
+		inset-inline: 0;
+	}
+
+	/* 40px here too, pulled back so the header stays compact. */
 
 	.head > button {
 		grid-area: 2 / -2 / auto / -1;

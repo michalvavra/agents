@@ -1,6 +1,42 @@
-/* A line of the breakdown table (`usage-breakdown.module.css` has its cells). */
+/* A line of the breakdown table (`usage-breakdown.module.css` has its cells). A table's row takes no corners: its cells
+ * carry the fill and, at both ends, its corners. */
 .row {
+	border-radius: var(--semantic-dimension-radius-default);
+}
+
+/* The room of the rule above the line; the fill stays below it. */
+.row > * {
+	position: relative;
+	border-block-start: var(--semantic-dimension-border-width-small) solid transparent;
+	background-clip: padding-box;
+}
+
+/* The rule itself, as long as the text and not as the fill, which reaches out. */
+.row > *::before {
+	content: "";
+	position: absolute;
+	inset-block-start: calc(-1 * var(--semantic-dimension-border-width-small));
+	inset-inline: 0;
 	border-block-start: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
+	pointer-events: none;
+}
+
+.row > :first-child {
+	border-start-start-radius: var(--semantic-dimension-radius-default);
+	border-end-start-radius: var(--semantic-dimension-radius-default);
+}
+
+.row > :first-child::before {
+	inset-inline-start: var(--semantic-dimension-space-padding-small);
+}
+
+.row > :last-child {
+	border-start-end-radius: var(--semantic-dimension-radius-default);
+	border-end-end-radius: var(--semantic-dimension-radius-default);
+}
+
+.row > :last-child::before {
+	inset-inline-end: var(--semantic-dimension-space-padding-small);
 }
 
 .row[data-opens] {
@@ -8,17 +44,19 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-	.row:hover {
+	.row:hover > * {
 		background: var(--semantic-color-background-fill-ghost-neutral-hover);
 	}
 }
 
-.row[data-opens]:active {
+.row[data-opens]:active > * {
 	background: var(--semantic-color-background-fill-ghost-neutral-active);
 }
 
 .row:focus-visible {
 	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
+	/* Inside: the table's scroll area would cut it off at the sides. */
+	outline-offset: calc(-1 * var(--semantic-dimension-border-width-focus-halo));
 }
 
 .name {
