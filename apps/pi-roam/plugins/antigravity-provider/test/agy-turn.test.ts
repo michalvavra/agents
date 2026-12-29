@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { describe, it } from "node:test";
+import { isRetryableAssistantError } from "@earendil-works/pi-roam/v1/worker";
 import {
 	eventually,
 	fakeAgyRun,
@@ -281,6 +282,17 @@ describe("a conversation's end", () => {
 		assert.equal(run.sessions.findConversation("a"), undefined);
 	});
 
+	it("fails in words Pi asks again for when the transport closes under an answer", async (t) => {
+		const run = fakeAgyRun(t, "hang");
+		const answers = [run.ask(start(), { sessionId: "a" }), run.ask([userMessage("Hi")])];
+		await eventually(() => run.logged("prompt").length === 2);
+		await run.sessions.close();
+		for (const answer of await Promise.all(answers)) {
+			assert.equal(answer.stopReason, "error");
+			assert.ok(isRetryableAssistantError(answer), answer.errorMessage);
+		}
+	});
+
 	it("goes with the transport, which then starts no other", async (t) => {
 		const run = fakeAgyRun(t);
 		await run.ask(start(), { sessionId: "a" });
@@ -288,8 +300,9 @@ describe("a conversation's end", () => {
 		assert.ok(fs.existsSync(home));
 		await run.sessions.close();
 		assert.equal(fs.existsSync(home), false);
-		assert.equal((await run.ask(start(), { sessionId: "b" })).stopReason, "error");
-		assert.equal((await run.ask([userMessage("Hi")])).stopReason, "error");
+		for (const late of [await run.ask(start(), { sessionId: "b" }), await run.ask([userMessage("Hi")])]) {
+			assert.ok(isRetryableAssistantError(late), late.errorMessage);
+		}
 		assert.equal(run.logged("start").length, 1);
 	});
 });

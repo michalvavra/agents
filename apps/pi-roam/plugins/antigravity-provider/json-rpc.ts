@@ -60,7 +60,8 @@ export class JsonRpcSession {
 	readonly #handlers: JsonRpcHandlers;
 	readonly #pending = new Map<number, PendingRequest>();
 	#nextId = 1;
-	#closed = false;
+	/** Why it closed; `undefined` while it is open. */
+	#closed: Error | undefined;
 	/** The line under way, until its line break arrives. */
 	#line = "";
 
@@ -72,7 +73,7 @@ export class JsonRpcSession {
 	feed(chunk: string): void {
 		const pieces = chunk.split("\n");
 		for (const [index, piece] of pieces.entries()) {
-			if (this.#closed) return;
+			if (this.#closed !== undefined) return;
 			if (this.#line.length + piece.length > MAX_FRAME_LENGTH) {
 				this.close(new Error(`ACP frame overflow: a line over ${MAX_FRAME_LENGTH} characters`));
 				this.#handlers.onOverflow();
@@ -89,7 +90,7 @@ export class JsonRpcSession {
 
 	/** Sends a request and answers its result, unchecked. Without `timeoutMs` it waits until the session closes. */
 	request(method: string, params: unknown, timeoutMs?: number): Promise<unknown> {
-		if (this.#closed) return Promise.reject(new Error(`JSON-RPC session closed before ${method}`));
+		if (this.#closed !== undefined) return Promise.reject(this.#closed);
 		const id = this.#nextId++;
 		return new Promise((resolve, reject) => {
 			const timer =
@@ -109,10 +110,10 @@ export class JsonRpcSession {
 		this.#send({ method, params });
 	}
 
-	/** Ends the session: every request under way fails with `reason`, and nothing is sent or taken any more. */
+	/** Ends the session: every request, under way or later, fails with `reason`, and nothing is sent or taken any more. */
 	close(reason: Error): void {
-		if (this.#closed) return;
-		this.#closed = true;
+		if (this.#closed !== undefined) return;
+		this.#closed = reason;
 		this.#line = "";
 		for (const { timer, reject } of this.#pending.values()) {
 			clearTimeout(timer);
@@ -122,7 +123,7 @@ export class JsonRpcSession {
 	}
 
 	#send(message: object): void {
-		if (!this.#closed) this.#handlers.send(JSON.stringify({ jsonrpc: "2.0", ...message }));
+		if (this.#closed === undefined) this.#handlers.send(JSON.stringify({ jsonrpc: "2.0", ...message }));
 	}
 
 	#receive({ id, method, params, result, error }: IncomingMessage): void {

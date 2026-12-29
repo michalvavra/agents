@@ -12,5 +12,12 @@ export const ANTIGRAVITY_API_ID: Api = "antigravity-acp";
 /** The provider's name in Settings, the model picker and error messages. */
 export const ANTIGRAVITY_PROVIDER_NAME = "Antigravity";
 
+/**
+ * What an answer fails with when its transport closes under it, as at an apply of the plugin. Pi asks such a request
+ * again, of the new code: its retry goes by the words "connection closed" (pi-ai's `isRetryableAssistantError`), and an
+ * error it doesn't know stops the run.
+ */
+export const TRANSPORT_CLOSED = "Antigravity's connection closed before the answer was complete.";
+
 /** Names the Antigravity CLI executable; the server passes the one it found to each session worker. */
 export const ANTIGRAVITY_COMMAND_ENV = "PI_ANTIGRAVITY_COMMAND";

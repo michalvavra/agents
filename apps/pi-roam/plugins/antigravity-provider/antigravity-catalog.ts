@@ -1,8 +1,12 @@
 // The live Antigravity catalog on the server: what the official CLI last said of itself and its models, checked at the
 // start, every four hours, five minutes after a failure, and when a person asks. One check runs at a time and everyone
 // who asks meanwhile shares it: it runs to its end whoever stops waiting, bounded by the object's end and a deadline.
+// Until the first check ends, the models are the ones saved from the last list (saved-models.ts): Pi drops a model from a
+// session as soon as it isn't listed, and with it the turn that waits for it.
 
+import path from "node:path";
 import {
+	BACKGROUND_CONTEXT,
 	type Context,
 	epochNow,
 	type FacetHost,
@@ -16,6 +20,7 @@ import {
 	type Writable,
 } from "@earendil-works/pi-roam/v1";
 import { ModelCatalog, ModelId, ModelsRefreshedAt } from "@earendil-works/pi-roam/v1/providers";
+import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import {
 	CheckSchedule,
 	type ModelDefinitionSource,
@@ -25,10 +30,13 @@ import {
 	modelRows,
 } from "@earendil-works/pi-roam/v1/server/providers";
 import { type AgyCheck, checkAgyCli } from "./agy-check.ts";
+import { findAgyCommand } from "./agy-cli.ts";
 import { type AgyModel, agyModelDefinition } from "./agy-models.ts";
 import { AntigravityCliStatus, AntigravityProviderKind } from "./contract.ts";
+import { definedFields } from "./defined-fields.ts";
 import { messages } from "./messages.ts";
 import { antigravityProviderPlugin } from "./plugin.ts";
+import { type SavedAgyModels, SavedModelsFile } from "./saved-models.ts";
 
 /** How long the listed models stand before the CLI is asked again. */
 const CATALOG_REFRESH_MS = 4 * 60 * 60 * 1000;
@@ -51,7 +59,7 @@ export const AntigravityCatalog = antigravityProviderPlugin.local("catalog", {
 	},
 });
 
-/** The last check (none before the first ended), and the models last listed: a failure other than a logout keeps them. */
+/** The last check (none before the first ended, unless a list was saved), and the models last listed: a failure other than a logout keeps them. */
 export type CatalogState = {
 	readonly check: AgyCheck | undefined;
 	readonly models: readonly AgyModel[];
@@ -78,6 +86,11 @@ export function nextCatalogState(before: CatalogState, check: AgyCheck): Catalog
 	}
 }
 
+/** The state before the first check when the CLI at `command` listed its models before: as ready as it was then. */
+export function savedCatalogState(command: string, { models, refreshedAt }: SavedAgyModels): CatalogState {
+	return { check: { kind: "listed", command, models }, models, refreshedAt: { kind: "refreshed", at: refreshedAt } };
+}
+
 /** The state as Settings shows the CLI. */
 export function cliStatusOf({ check }: CatalogState): AntigravityCliStatus {
 	if (check === undefined) return { checking: true, available: false, loggedIn: false };
@@ -86,11 +99,11 @@ export function cliStatusOf({ check }: CatalogState): AntigravityCliStatus {
 	const installed = { checking: false, available: true, version, path };
 	switch (check.kind) {
 		case "loggedOut":
-			return { ...installed, loggedIn: false };
+			return definedFields({ ...installed, loggedIn: false });
 		case "failed":
-			return { ...installed, loggedIn: true, account: check.account, detail: check.detail };
+			return definedFields({ ...installed, loggedIn: true, account: check.account, detail: check.detail });
 		case "listed":
-			return { ...installed, loggedIn: true, account: check.account, plan: check.plan };
+			return definedFields({ ...installed, loggedIn: true, account: check.account, plan: check.plan });
 	}
 }
 
@@ -112,17 +125,22 @@ export type AskAgy = (ended: AbortSignal) => Promise<AgyCheck>;
 /** The part of a writable the checks use. */
 type CatalogStateCell = Pick<Writable<CatalogState>, "value" | "set">;
 
+/** The part of the saved models the checks use. */
+type SavedModels = Pick<SavedModelsFile, "write" | "remove">;
+
 /** The checks of one catalog object. */
 export class CatalogChecks {
 	readonly #state: CatalogStateCell;
 	readonly #ask: AskAgy;
+	readonly #saved: SavedModels;
 	readonly #schedule = new CheckSchedule();
 	readonly #ended = new AbortController();
 	#running: Promise<CheckOutcome> | undefined;
 
-	constructor(state: CatalogStateCell, ask: AskAgy) {
+	constructor(state: CatalogStateCell, ask: AskAgy, saved: SavedModels) {
 		this.#state = state;
 		this.#ask = ask;
+		this.#saved = saved;
 	}
 
 	/** Checks now, or shares the check under way. It takes no caller's signal: others may wait for the same check. */
@@ -161,6 +179,7 @@ export class CatalogChecks {
 			ended.throwIfAborted();
 			this.#state.set(nextCatalogState(this.#state.value, check));
 			this.#schedule.dueIn(check.kind === "listed" ? CATALOG_REFRESH_MS : CATALOG_RETRY_MS);
+			await this.#save(this.#state.value);
 			return check.kind === "failed" ? { kind: "failed", reason: check.detail } : { kind: "done" };
 		} catch (error) {
 			if (!ended.aborted) throw error;
@@ -169,6 +188,23 @@ export class CatalogChecks {
 			return { kind: "stopped" };
 		}
 	}
+
+	/** Saves the models shown for the next start; none shown, none saved. A failure costs only that start its models. */
+	async #save({ models, refreshedAt }: CatalogState): Promise<void> {
+		try {
+			if (refreshedAt.kind === "refreshed") {
+				const list = models.map((model) => ({ ...model, levels: [...model.levels] }));
+				await this.#saved.write({ models: list, refreshedAt: refreshedAt.at });
+			} else if (refreshedAt.kind === "none") await this.#saved.remove();
+		} catch (error) {
+			reportError("michalvavra.antigravity-provider: the models were not saved", error, BACKGROUND_CONTEXT);
+		}
+	}
+}
+
+/** Where the last list is saved. */
+function savedModelsIn(cacheDir: string): SavedModelsFile {
+	return new SavedModelsFile(path.join(cacheDir, antigravityProviderPlugin.id("catalog")));
 }
 
 /** The error of a refresh whose check didn't list the models for `reason`. */
@@ -183,11 +219,17 @@ function catalogRefreshError(reason: string): PluginError {
 export function serveAntigravityCatalog(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(AntigravityCatalog, (_params, self) => {
 		const state = self.writable<CatalogState>(UNCHECKED_CATALOG);
-		const checks = new CatalogChecks(state, (ended) => checkAgyCli({ env: process.env, signal: ended }));
+		const runtime = self.registry(ServerRuntime);
+		const saved = savedModelsIn(runtime.value.cacheDir);
+		const checks = new CatalogChecks(state, (ended) => checkAgyCli({ env: process.env, signal: ended }), saved);
 		self.open(
 			async (ctx) => {
 				// Aborted at the object's end, before Chord waits for its calls: a refresh under way must not hold that up.
 				ctx.abortSignal?.addEventListener("abort", () => void checks.end(), { once: true });
+				// Before the object goes live, so nobody sees it without its models.
+				const list = await saved.read();
+				const command = findAgyCommand(process.env);
+				if (list !== undefined && command !== undefined) state.set(savedCatalogState(command, list));
 			},
 			() => checks.end(),
 		);

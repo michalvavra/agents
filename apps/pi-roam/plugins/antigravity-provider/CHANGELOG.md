@@ -1,3 +1,11 @@
+## [0.2.5]
+
+### Fixed
+
+- A turn under way when the plugin is updated is asked again and answered. Before, it stopped with "ACP client closed".
+- The models stay offered after an update or a restart while the CLI is still checked: the last list is kept in Pi's cache folder. Before, a turn or a new message in those seconds ended without an answer.
+- An open Settings page follows the CLI's status also when agy names no version, account or plan.
+
 ## [0.2.4]
 
 ### Fixed

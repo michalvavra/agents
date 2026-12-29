@@ -4,6 +4,7 @@
 import type { Tool } from "@earendil-works/pi-roam/v1/worker";
 import { AgyConversation } from "./agy-conversation.ts";
 import { type AgyModelRequest, AgySession } from "./agy-session.ts";
+import { TRANSPORT_CLOSED } from "./own.ts";
 import { ToolBridge } from "./tool-bridge.ts";
 
 /** The transport's waits. */
@@ -109,7 +110,7 @@ export class AgySessions {
 		const stop = () => void this.closeSession(session);
 		signal?.addEventListener("abort", stop, { once: true });
 		try {
-			if (this.#closed) throw new Error("The Antigravity transport is closed.");
+			if (this.#closed) throw new Error(TRANSPORT_CLOSED);
 			await session.start(request);
 			signal?.throwIfAborted();
 			return session;

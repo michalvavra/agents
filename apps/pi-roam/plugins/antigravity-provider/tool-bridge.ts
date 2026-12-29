@@ -7,6 +7,7 @@ import http from "node:http";
 import type { JsonObject, Tool } from "@earendil-works/pi-roam/v1/worker";
 import { fieldsOf } from "./acp-updates.ts";
 import type { AgyBridgeConfig } from "./agy-home.ts";
+import { TRANSPORT_CLOSED } from "./own.ts";
 
 /** A tool call can carry a whole file. */
 const MAX_BODY_BYTES = 32 * 1024 * 1024;
@@ -160,7 +161,7 @@ export class ToolBridge {
 	/** Opens a route that serves `tools`. Rejects when the server can't listen; the next call tries again. */
 	async openRoute(tools: readonly Tool[]): Promise<ToolRoute> {
 		const address = (await this.#listen()).address();
-		if (this.#closed) throw new Error("The tool bridge is closed.");
+		if (this.#closed) throw new Error(TRANSPORT_CLOSED);
 		if (address === null || typeof address === "string") throw new Error("The tool bridge has no port.");
 		const token = randomBytes(16).toString("hex");
 		const config = {
@@ -188,7 +189,7 @@ export class ToolBridge {
 	}
 
 	#listen(): Promise<http.Server> {
-		if (this.#closed) return Promise.reject(new Error("The tool bridge is closed."));
+		if (this.#closed) return Promise.reject(new Error(TRANSPORT_CLOSED));
 		if (this.#listening !== undefined) return this.#listening;
 		const { promise, resolve, reject } = Promise.withResolvers<http.Server>();
 		const server = http.createServer((request, response) => {

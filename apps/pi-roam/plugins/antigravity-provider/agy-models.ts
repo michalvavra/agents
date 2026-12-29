@@ -5,7 +5,7 @@ import type { Api, Model } from "@earendil-works/pi-roam/v1";
 import { ANTIGRAVITY_API_ID, ANTIGRAVITY_PROVIDER_ID } from "./own.ts";
 
 /** The thinking levels agy knows, lowest first. Each is Pi Roam's level of the same name. */
-const AGY_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
+export const AGY_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
 
 /** A thinking level agy knows. */
 export type AgyLevel = (typeof AGY_LEVELS)[number];

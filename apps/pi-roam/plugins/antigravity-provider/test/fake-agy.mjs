@@ -15,8 +15,13 @@ const fail = (message) => {
 	process.exit(1);
 };
 
-if (command === "--version") console.log("9.9.9");
-if (command === "login") console.log("Signed in as ann@example.com (Google OAuth).");
+// An agy that says neither its version, nor whose login it has, nor the plan.
+const nameless = mode.startsWith("nameless");
+if (command === "--version") {
+	if (nameless) fail("unknown flag");
+	console.log("9.9.9");
+}
+if (command === "login") console.log(nameless ? "Signed in." : "Signed in as ann@example.com (Google OAuth).");
 if (command === "usage") {
 	if (mode === "broken") fail("access_token=abc123 network down");
 	const buckets = [{ id: "gemini-weekly", window: "weekly", remaining_fraction: 0.75 }];
@@ -24,8 +29,11 @@ if (command === "usage") {
 	console.log(`Reading usage...\n${JSON.stringify(body)}`);
 }
 if (command === "models") {
+	// A check that takes its time, until the case lets it go on.
+	const release = process.env.FAKE_AGY_LIST_RELEASE;
+	while (release && !fs.existsSync(release)) await new Promise((resolve) => setTimeout(resolve, 5));
 	if (mode === "logged-out") fail("Error: Please sign in to view available models.");
-	if (mode === "broken") fail("network down");
+	if (mode.endsWith("broken")) fail("network down");
 	if (mode === "models-hang") setInterval(() => {}, 1000);
 	else {
 		console.log(
@@ -101,6 +109,13 @@ function serveAcp() {
 			return "cancelled";
 		}
 		if (mode === "stop") return times;
+		if (mode === "slow") {
+			say("agent_thought_chunk", "Hm.");
+			say("agent_message_chunk", "x".repeat(200));
+			await released();
+			say("agent_message_chunk", "Done.");
+			return "end_turn";
+		}
 		let said = "no tools";
 		if (bridge !== undefined && mode !== "empty" && mode !== "refused" && mode !== "startup-error") {
 			usage(100, 90, 10);
@@ -119,7 +134,8 @@ function serveAcp() {
 		if (id === "ask") permissionAnswer(result);
 		if (method === "initialize" && mode !== "start-hang") send({ id, result: {} });
 		if (method === "session/new") {
-			send({ id, result: { sessionId: "s", _meta: { antigravity: { tier: { name: "Google AI Pro" } } } } });
+			const _meta = { antigravity: { tier: { name: "Google AI Pro" } } };
+			send({ id, result: { sessionId: "s", ...(nameless ? {} : { _meta }) } });
 		}
 		if (method === "session/set_config_option") {
 			log({ option: [params.configId, params.value] });

@@ -52,6 +52,10 @@ describe("a usage reading", () => {
 		});
 	});
 
+	it("leaves out an account and a plan agy doesn't name", async () => {
+		assert.deepEqual(Object.keys(await readAgyUsage(env("nameless"))), ["windows"]);
+	});
+
 	it("fails with agy's own words, without its secrets", async () => {
 		await assert.rejects(readAgyUsage(env("broken")), /^Error: access_token=<redacted> network down$/);
 		await assert.rejects(readAgyUsage({ PI_ANTIGRAVITY_COMMAND: "/nowhere/agy" }), /was not found/);

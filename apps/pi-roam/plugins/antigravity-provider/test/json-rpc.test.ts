@@ -63,7 +63,7 @@ describe("a JSON-RPC session", () => {
 		const waiting = session.request("next", {});
 		session.close(new Error("gone"));
 		await assert.rejects(waiting, /gone/);
-		await assert.rejects(session.request("late", {}), /closed before late/);
+		await assert.rejects(session.request("late", {}), /gone/);
 		session.notify("late", {});
 		assert.equal(sent.length, 2, "nothing is sent any more");
 	});

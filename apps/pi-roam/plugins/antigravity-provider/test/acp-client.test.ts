@@ -35,7 +35,7 @@ describe("an ACP client", () => {
 		const { client } = clientOf(t, "hang");
 		await client.initialize();
 		const { sessionId } = await client.newSession();
-		const failing = assert.rejects(client.prompt(sessionId, []), /ACP client closed/);
+		const failing = assert.rejects(client.prompt(sessionId, []), /connection closed/);
 		await Promise.all([client.close(), client.close(), failing]);
 		assert.equal(client.usable, false);
 	});

@@ -8,6 +8,7 @@ import { type AgyEnvironment, agyEnvironment } from "./agy-cli.ts";
 import type { AgyHome } from "./agy-home.ts";
 import { type AcpPermissionAnswer, refuseAgyPermission } from "./agy-permissions.ts";
 import { JsonRpcSession } from "./json-rpc.ts";
+import { TRANSPORT_CLOSED } from "./own.ts";
 import type { PromptBlock } from "./prompt-text.ts";
 import { redactSecrets } from "./secret-redaction.ts";
 
@@ -182,7 +183,7 @@ export class AcpClient {
 
 	async #end(): Promise<void> {
 		clearTimeout(this.#cancelTimer);
-		this.#rpc.close(new Error("ACP client closed"));
+		this.#rpc.close(new Error(TRANSPORT_CLOSED));
 		killCliProcessTree(this.#child, { signal: "SIGTERM", forceAfterMs: EXIT_GRACE_MS });
 		// A program agy started may have left the group and hold the pipes open: that must not hold up the caller.
 		const limit = Promise.withResolvers<void>();

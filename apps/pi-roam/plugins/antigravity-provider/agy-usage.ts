@@ -6,6 +6,7 @@ import type { SubscriptionReading, UsageWindow } from "../usage/contract.ts";
 import { fieldsOf } from "./acp-updates.ts";
 import { readAgyAccount, readAgyPlan } from "./agy-account.ts";
 import { type AgyEnvironment, requireAgyCommand, runAgyCommand } from "./agy-cli.ts";
+import { definedFields } from "./defined-fields.ts";
 import { redactSecrets } from "./secret-redaction.ts";
 
 const USAGE_TIMEOUT_MS = 20_000;
@@ -77,5 +78,5 @@ export async function readAgyUsage(env: AgyEnvironment, signal?: AbortSignal): P
 	const windows = parseAgyUsage(usage.stdout);
 	const account = await readAgyAccount(command, { env, signal });
 	const plan = await readAgyPlan(command, { env, signal });
-	return { plan, account, windows };
+	return definedFields({ plan, account, windows });
 }

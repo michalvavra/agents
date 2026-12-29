@@ -2,6 +2,7 @@
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { ids } from "@earendil-works/pi-roam/v1/testing";
 import type { AgyCheck } from "../agy-check.ts";
 import {
 	CatalogChecks,
@@ -9,8 +10,10 @@ import {
 	cliStatusOf,
 	modelCatalogOf,
 	nextCatalogState,
+	savedCatalogState,
 	UNCHECKED_CATALOG,
 } from "../antigravity-catalog.ts";
+import type { SavedAgyModels } from "../saved-models.ts";
 
 const models = [{ id: "solo", name: "Solo", levels: [] }];
 const known = { command: "/bin/agy", version: "9.9.9" };
@@ -36,6 +39,13 @@ describe("the catalog's state", () => {
 		assert.deepEqual(modelCatalogOf(kept), { kind: "listed" });
 	});
 
+	it("starts ready with the models saved before", () => {
+		const saved = savedCatalogState("/bin/agy", { models, refreshedAt: ids.epochMs(5) });
+		assert.deepEqual([saved.models, saved.refreshedAt], [models, { kind: "refreshed", at: 5 }]);
+		const status = { checking: false, available: true, loggedIn: true, path: "/bin/agy" };
+		assert.deepEqual(cliStatusOf(saved), status);
+	});
+
 	it("shows the CLI as Settings has it", () => {
 		const shown = (check: AgyCheck) => cliStatusOf(nextCatalogState(UNCHECKED_CATALOG, check));
 		const installed = { checking: false, available: true, version: "9.9.9", path: "/bin/agy" };
@@ -57,13 +67,22 @@ function heldChecks() {
 		},
 	};
 	const asked: PromiseWithResolvers<AgyCheck>[] = [];
-	const checks = new CatalogChecks(state, (ended) => {
-		const answer = Promise.withResolvers<AgyCheck>();
-		ended.addEventListener("abort", () => answer.reject(ended.reason), { once: true });
-		asked.push(answer);
-		return answer.promise;
-	});
-	return { state, asked, checks };
+	const saves: unknown[] = [];
+	const saved = {
+		write: async (list: SavedAgyModels) => void saves.push(list.models),
+		remove: async () => void saves.push("removed"),
+	};
+	const checks = new CatalogChecks(
+		state,
+		(ended) => {
+			const answer = Promise.withResolvers<AgyCheck>();
+			ended.addEventListener("abort", () => answer.reject(ended.reason), { once: true });
+			asked.push(answer);
+			return answer.promise;
+		},
+		saved,
+	);
+	return { state, asked, checks, saves };
 }
 
 describe("the catalog's checks", () => {
@@ -89,6 +108,16 @@ describe("the catalog's checks", () => {
 		assert.equal(asked.length, 2);
 		asked[1]!.resolve(LISTED);
 		assert.deepEqual(await second, { kind: "done" });
+	});
+
+	it("save the models listed last for the next start: a failure keeps them, a logout removes them", async () => {
+		const { asked, checks, saves } = heldChecks();
+		for (const [at, check] of [LISTED, FAILED, { ...known, kind: "loggedOut" as const }].entries()) {
+			const running = checks.check();
+			asked[at]!.resolve(check);
+			await running;
+		}
+		assert.deepEqual(saves, [models, models, "removed"]);
 	});
 
 	it("stop at the object's end, which waits for them, and show nothing of what was under way", async () => {
