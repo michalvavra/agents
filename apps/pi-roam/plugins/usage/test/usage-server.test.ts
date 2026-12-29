@@ -3,7 +3,9 @@
 // what comes back after a restart.
 
 import assert from "node:assert/strict";
+import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
@@ -23,16 +25,19 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
 import {
+	ids,
 	owner,
 	person,
+	refused,
 	TEST_MODEL_PROVIDER,
 	type TestServer,
 	testHarness,
 	testServer,
+	thingsStore,
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
-import { UsageOverviewKind, UsageReport } from "../contract.ts";
+import { DEFAULT_SIDEBAR_LIMIT, type SidebarLimit, UsageOverviewKind, UsageReport } from "../contract.ts";
 import { usagePlugin } from "../plugin.ts";
 import { SavedValue } from "../saved-value.server.ts";
 import { type SubscriptionSource, SubscriptionSources, usageLimit } from "../sources.ts";
@@ -70,6 +75,9 @@ beforeEach(async () => {
 });
 afterEach(() => server?.close(context));
 
+/** Who sets roles in these cases. */
+const MAKER = { kind: "plugin", plugin: ids.plugin("acme.maker") } as const;
+
 type UsageReference = Reference<(typeof UsageOverviewKind)["contract"]>;
 
 /** Runs `use` with the Usage thing as `principal` gets it over a link of their own. */
@@ -90,9 +98,8 @@ async function withUsage<T>(
 /** What the thing gives a new person who is `role` in Pi. */
 async function givenTo(role: Rung): Promise<readonly string[]> {
 	const principal = await person(server, { name: role, in: [pi], role }, context);
-	return withUsage(principal, async (usage) =>
-		(["snapshot", "refresh", "sessions", "refreshSessions"] as const).filter((name) => usage[name] !== undefined),
-	);
+	const members = ["snapshot", "sidebarLimit", "refresh", "setSidebarLimit", "sessions", "refreshSessions"] as const;
+	return withUsage(principal, async (usage) => members.filter((name) => usage[name] !== undefined));
 }
 
 /** Waits until the figures are on the disk: nobody who refreshes waits for that. */
@@ -104,9 +111,10 @@ async function saved(): Promise<void> {
 
 describe("the Usage thing", () => {
 	it("shows subscriptions to Participants, refreshes them for Editors, and shows sessions to Admins only", async () => {
-		assert.deepEqual(await givenTo("participant"), ["snapshot"]);
-		assert.deepEqual(await givenTo("editor"), ["snapshot", "refresh"]);
-		assert.deepEqual(await givenTo("admin"), ["snapshot", "refresh", "sessions", "refreshSessions"]);
+		assert.deepEqual(await givenTo("participant"), ["snapshot", "sidebarLimit"]);
+		const editor = ["snapshot", "sidebarLimit", "refresh", "setSidebarLimit"];
+		assert.deepEqual(await givenTo("editor"), editor);
+		assert.deepEqual(await givenTo("admin"), [...editor, "sessions", "refreshSessions"]);
 	});
 
 	it("lists a provider before anyone read it, and reads nothing by itself", async () => {
@@ -167,6 +175,85 @@ describe("the Usage thing", () => {
 			assert.deepEqual(after, before);
 		});
 		assert.equal(reads, 1);
+	});
+});
+
+describe("the sessions' stats", () => {
+	it("count what a subscription covers apart from what was paid", async () => {
+		// The harness makes a real session; the store beside the server's data is this case's own, with two answers.
+		const harness = await testHarness(server, { plugins: [ROOT] }, context);
+		try {
+			const folder = join(server.dataDir, "workers", harness.session);
+			await mkdir(folder, { recursive: true });
+			const store = new DatabaseSync(join(folder, "store.sqlite"));
+			store.exec(`CREATE TABLE "pi.harness.durable:entries" ("id" INTEGER PRIMARY KEY, "record" TEXT)`);
+			const add = store.prepare(`INSERT INTO "pi.harness.durable:entries" VALUES (?, ?)`);
+			for (const [id, provider, total] of [
+				[1, ACME.id, 3],
+				[2, "paid-by-use", 2],
+			] as const) {
+				const usage = { input: 10, totalTokens: 10, cost: { total } };
+				const message = { role: "assistant", provider, model: "opus", timestamp: Date.now(), usage };
+				add.run(id, JSON.stringify({ kind: "pi.assistant", model: [message] }));
+			}
+			store.close();
+			await withUsage(await owner(server, context), async (usage, ctx) => {
+				await usage.refreshSessions!({}, ctx);
+				const stats = await until(usage.sessions!, ({ checkedAt }) => checkedAt !== NO_TIME, within("stats", ctx));
+				assert.deepEqual(stats.problems, []);
+				assert.deepEqual(stats.ranges[0]?.total, {
+					sessions: 1,
+					answers: 2,
+					tokens: 20,
+					cached: 0,
+					paid: 2,
+					covered: 3,
+					unpriced: 0,
+				});
+			});
+		} finally {
+			await harness.close(context);
+		}
+	});
+});
+
+describe("the sidebar's limit", () => {
+	const CHOSEN: SidebarLimit = { kind: "limit", source: "gone", name: "Nobody's", period: "5h" };
+
+	it("is Claude's week until chosen, then the choice for everyone, reported or not, also after a restart", async () => {
+		const editor = await person(server, { name: "Ed", in: [pi], role: "editor" }, context);
+		await withUsage(editor, async (usage, ctx) => {
+			const first = await until(usage.sidebarLimit!, () => true, within("the default", ctx));
+			assert.deepEqual(first, DEFAULT_SIDEBAR_LIMIT);
+			await usage.setSidebarLimit!({ limit: CHOSEN }, ctx);
+		});
+		server = await server.restart(context);
+		const reader = await person(server, { name: "Rae", in: [pi], role: "participant" }, context);
+		await withUsage(reader, async (usage, ctx) => {
+			assert.deepEqual(await until(usage.sidebarLimit!, () => true, within("the choice", ctx)), CHOSEN);
+		});
+	});
+
+	it("is refused, and stays, once the person may no longer change it", async () => {
+		const editor = await person(server, { name: "Ed", in: [pi], role: "editor" }, context);
+		const things = await thingsStore(server.host, context);
+		await withUsage(editor, async (usage, ctx) => {
+			const choose = usage.setSidebarLimit!;
+			await until(usage.sidebarLimit!, () => true, within("the default", ctx));
+			await things.setRole(
+				{
+					workspace: pi,
+					party: { kind: "person", person: editor.person },
+					role: "participant",
+					source: MAKER,
+					by: MAKER,
+				},
+				context,
+			);
+			await until(usage.state, () => usage.setSidebarLimit === undefined, within("the lost right", ctx));
+			await refused(choose({ limit: CHOSEN }, ctx), "forbidden");
+			assert.deepEqual(usage.sidebarLimit!.value, DEFAULT_SIDEBAR_LIMIT);
+		});
 	});
 });
 

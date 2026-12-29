@@ -14,9 +14,9 @@ const LOOK_EVERY_MS = 30 * 1000;
 export function useFreshFigures(at: number, refresh: (() => Promise<unknown>) | undefined): void {
 	// One at a time: the figures may change while a refresh is still out.
 	const running = useRef(false);
-	const look = useEffectEvent((checkedAt: number) => {
+	const look = useEffectEvent(() => {
 		if (refresh === undefined || running.current) return;
-		if (document.visibilityState !== "visible" || Date.now() - checkedAt < FRESH_FIGURES_MS) return;
+		if (document.visibilityState !== "visible" || Date.now() - at < FRESH_FIGURES_MS) return;
 		running.current = true;
 		void refresh().finally(() => {
 			running.current = false;
@@ -26,7 +26,8 @@ export function useFreshFigures(at: number, refresh: (() => Promise<unknown>) | 
 	// Looks anew at each new `at`: a provider that comes late is read at once.
 	useEffect(() => {
 		if (!mayRefresh) return;
-		const lookNow = () => look(at);
+		// Its own function each time: an effect event is only called, never handed on.
+		const lookNow = () => look();
 		lookNow();
 		const timer = setInterval(lookNow, LOOK_EVERY_MS);
 		document.addEventListener("visibilitychange", lookNow);

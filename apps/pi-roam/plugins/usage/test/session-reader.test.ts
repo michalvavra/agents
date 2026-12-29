@@ -1,12 +1,12 @@
 // The reader on stores made as Pi Roam 1.12 makes them, at rest and in use, and on ones it can't read.
 
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, it } from "node:test";
-import { SessionReader } from "../session-reader.server.ts";
+import { openStoreReadOnly, SessionReader } from "../session-reader.server.ts";
 
 let data: string;
 const open: DatabaseSync[] = [];
@@ -76,6 +76,47 @@ describe("the session reader", () => {
 		assert.equal(again.answers.length, 3);
 		assert.equal(again.answers.find(({ at }) => at === 1002)?.value, 7, "one without a price is priced");
 		assert.equal((await reader.read()).answers.length, 3);
+	});
+
+	it("changes no store and no log, also of a worker that crashed", async () => {
+		const rest = await session("one");
+		answer(rest, 1);
+		rest.close();
+		const used = await session("two");
+		open.push(used);
+		answer(used, 1);
+		// A crash leaves the log without its index.
+		await mkdir(join(data, "workers", "crashed"));
+		for (const file of ["store.sqlite", "store.sqlite-wal"])
+			await copyFile(join(data, "workers", "two", file), join(data, "workers", "crashed", file));
+		const files = [
+			"one/store.sqlite",
+			"two/store.sqlite",
+			"two/store.sqlite-wal",
+			"crashed/store.sqlite",
+			"crashed/store.sqlite-wal",
+		];
+		const bytes = () => Promise.all(files.map((file) => readFile(join(data, "workers", file), "hex")));
+		const before = await bytes();
+		const { answers, problems } = await new SessionReader(data, "/home/me", () => 7).read();
+		assert.deepEqual([answers.length, problems], [3, []]);
+		assert.deepEqual(await bytes(), before);
+	});
+
+	it("is refused a write, on a store at rest and on one in use", async () => {
+		const rest = await session("one");
+		rest.close();
+		const used = await session("two");
+		open.push(used);
+		answer(used, 1);
+		for (const [name, atRest] of [
+			["one", true],
+			["two", false],
+		] as const) {
+			const store = openStoreReadOnly(join(data, "workers", name, "store.sqlite"), atRest);
+			open.push(store);
+			assert.throws(() => answer(store, 9), /readonly database/, name);
+		}
 	});
 
 	it("says what it couldn't read and keeps the rest", async () => {

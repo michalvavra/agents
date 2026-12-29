@@ -3,6 +3,7 @@
 import { Meter, Tooltip } from "@earendil-works/elanor-react";
 import { useMessages } from "@earendil-works/pi-roam/v1/web";
 import type { UsageWindow } from "./contract.ts";
+import { limitPeriodName } from "./limit-names.ts";
 import { messages } from "./messages.ts";
 import styles from "./subscription-limit.module.css";
 import { useCurrentMinute } from "./use-current-minute.ts";
@@ -25,7 +26,7 @@ export function SubscriptionLimit({
 	const percent = `${Math.round(used)}%`;
 	const pace = limitPace(window, now);
 	const alarm = limitAlarm(used, pace);
-	const period = window.period === "7d" ? t("weekPeriod") : window.period;
+	const period = limitPeriodName(window.period, t);
 	const title = `${name} ${period}`;
 	const lines: FigureLine[] = [[t("used"), percent]];
 	if (pace !== undefined) lines.push([t("elapsed"), `${Math.round(pace.elapsed)}%`]);
@@ -44,8 +45,13 @@ export function SubscriptionLimit({
 			handle={tooltip}
 			payload={{ title, lines }}
 			render={
-				// oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- The focus shows the row's tooltip to a keyboard
-				<div className={styles.limit} data-usage-limit={id} tabIndex={0} />
+				<div
+					className={styles.limit}
+					data-full={used === 100 ? "" : undefined}
+					data-usage-limit={id}
+					// oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- The focus shows the row's tooltip to a keyboard
+					tabIndex={0}
+				/>
 			}
 		>
 			<span className={styles.name}>
@@ -53,7 +59,7 @@ export function SubscriptionLimit({
 			</span>
 			<span className={styles.gauge}>
 				<Meter.Root aria-label={title} semantic={alarm} value={used}>
-					<Meter.Track>
+					<Meter.Track className={styles.track}>
 						<Meter.Indicator />
 					</Meter.Track>
 				</Meter.Root>

@@ -1,17 +1,16 @@
-// The sidebar's link in each state of its hold, and the limit it ends with.
+// The sidebar's link in each state of its hold, and the ring it ends with.
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { epochNow } from "@earendil-works/pi-roam/v1";
-import { componentPage } from "@earendil-works/pi-roam/v1/testing/component";
-import { UsageOverviewKind } from "../contract.ts";
+import { type ComponentPage, componentPage } from "@earendil-works/pi-roam/v1/testing/component";
+import { DEFAULT_SIDEBAR_LIMIT, UsageOverviewKind, type UsageReport } from "../contract.ts";
 import { UsageSheet } from "../contract.web.ts";
-import { HighestLimit, UsageSidebarLink } from "../sidebar-link.tsx";
+import { LimitLink, UsageSidebarLink } from "../sidebar-link.tsx";
 import { usageLimit } from "../sources.ts";
-import { heldUsage } from "./held-usage.ts";
 
 describe("the sidebar's link", () => {
-	it("leads to the sheet, with no limit while none is reported", async () => {
+	it("leads to the sheet, with no ring while no limit is reported", async () => {
 		const page = await componentPage({ as: "owner" });
 		page.render(<UsageSidebarLink />);
 		const link = await page.screen.findByRole("link", { name: "Usage" });
@@ -36,27 +35,47 @@ describe("the sidebar's link", () => {
 	});
 });
 
-describe("the highest limit", () => {
-	const report = { id: "acme", title: "Acme", checkedAt: epochNow() };
+describe("the ring", () => {
+	const checkedAt = epochNow();
+	const report = (id: string, name: string, usedPercent: number): UsageReport => ({
+		id,
+		title: name,
+		windows: [usageLimit(name, 168, usedPercent)],
+		checkedAt,
+	});
+	const show = (page: ComponentPage, reports: UsageReport[]) =>
+		page.render(<LimitLink chosen={DEFAULT_SIDEBAR_LIMIT} manage={undefined} snapshot={{ reports, checkedAt }} />);
 
-	it("is the most used one of all subscriptions, with its alarm", async () => {
+	it("names its limit once, in the link's name and on hover, with the number in it", async () => {
 		const page = await componentPage({ as: "owner" });
-		const reports = [
-			{ ...report, windows: [usageLimit("Acme", 5, 12), usageLimit("Acme", 168, 95.6)] },
-			{ ...report, id: "other", windows: [usageLimit("Other", 5, 40)] },
-		];
-		page.render(<HighestLimit held={heldUsage(reports)} />);
-		const limit = await page.screen.findByTitle("Highest limit: 96% used");
-		assert.deepEqual([limit.textContent, limit.dataset.alarm], ["96%", "negative"]);
+		show(page, [report("claude-code", "Claude", 11), report("acme", "Acme", 97)]);
+		const link = await page.screen.findByRole("link", { name: "Usage Claude, week: 11% used" });
+		const ring = page.screen.getByRole("img", { name: "Claude, week: 11% used" });
+		assert.deepEqual([ring.textContent, ring.dataset.alarm], ["11", "neutral"]);
+		assert.equal(ring.querySelector("text")?.getAttribute("aria-hidden"), "true");
+		await page.user.hover(link);
+		await page.screen.findByText("Claude, week: 11% used");
 	});
 
-	it("is nothing when no subscription reports one", async () => {
+	it("alarms, and says whose limit it is when the chosen one isn't there", async () => {
 		const page = await componentPage({ as: "owner" });
-		page.render(
-			<p>
-				Limit: <HighestLimit held={heldUsage([{ ...report, windows: [] }])} />
-			</p>,
-		);
-		assert.equal((await page.screen.findByText(/^Limit:/)).textContent?.trim(), "Limit:");
+		show(page, [report("acme", "Acme", 82)]);
+		const name = "Claude, week isn't reported. Most used limit instead: Acme, week: 82% used";
+		const instead = await page.screen.findByRole("img", { name });
+		assert.deepEqual([instead.textContent, instead.dataset.alarm], ["82", "warning"]);
+		show(page, [report("claude-code", "Claude", 100)]);
+		const full = await page.screen.findByRole("img", { name: "Claude, week: 100% used" });
+		assert.deepEqual([full.textContent, full.dataset.alarm], ["100", "negative"]);
+	});
+
+	it("leaves the link as high as it is without one, its number inside the circle", async () => {
+		const page = await componentPage({ as: "owner" });
+		show(page, []);
+		const before = (await page.screen.findByRole("link")).getBoundingClientRect().height;
+		show(page, [report("claude-code", "Claude", 100)]);
+		const ring = await page.screen.findByRole("img");
+		assert.equal(page.screen.getByRole("link").getBoundingClientRect().height, before);
+		const number = ring.querySelector("text")?.getBoundingClientRect();
+		assert.ok(number !== undefined && number.width < ring.getBoundingClientRect().width * 0.8);
 	});
 });

@@ -1,6 +1,6 @@
 // How the page writes numbers, times and shares, and how it orders and colours limits. Pure functions.
 
-import type { UsageCredit, UsageReport, UsageWindow } from "./contract.ts";
+import type { UsageCredit, UsageWindow } from "./contract.ts";
 
 /** A limit against an even pace through its window. */
 export type LimitPace = {
@@ -90,10 +90,4 @@ export function orderLimits(windows: readonly UsageWindow[]): readonly UsageWind
 	return names.flatMap((name) =>
 		windows.filter((window) => window.name === name).sort((a, b) => length(a) - length(b)),
 	);
-}
-
-/** The most used limit of all reports, in percent; `undefined` when none reports one. */
-export function highestLimit(reports: readonly UsageReport[]): number | undefined {
-	const used = reports.flatMap(({ windows }) => windows.map(({ usedPercent }) => usedPercent));
-	return used.length === 0 ? undefined : Math.max(...used);
 }

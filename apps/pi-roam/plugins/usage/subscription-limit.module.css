@@ -19,6 +19,16 @@
 		box-shadow: 0 0 0 var(--semantic-dimension-space-padding-xx-small)
 			var(--semantic-color-background-fill-ghost-neutral-hover);
 	}
+
+	/* The row's fill is as light as the empty part of the bar at rest: on it the bar goes on towards the text's colour,
+	 * darker in light and lighter in dark. More of it would take the used part's contrast away. */
+	.limit:hover .track {
+		background: color-mix(
+			in oklch,
+			var(--semantic-color-background-fill-secondary),
+			var(--semantic-color-text-primary) 16%
+		);
+	}
 }
 
 .name {
@@ -92,5 +102,12 @@
 	.reset {
 		grid-area: 2 / 3 / auto / -1;
 		justify-self: end;
+	}
+}
+
+@container (inline-size < 20rem) {
+	/* Beside "100%" there is no room for it on one line: it would run into the digits. */
+	.limit[data-full] .reset {
+		white-space: normal;
 	}
 }

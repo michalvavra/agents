@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { type EpochMs, NO_TIME } from "@earendil-works/pi-roam/v1";
+import type { EpochMs } from "@earendil-works/pi-roam/v1";
 import { usageLimit } from "../sources.ts";
 import {
 	formatCount,
@@ -10,7 +10,6 @@ import {
 	formatDollars,
 	formatDuration,
 	formatShare,
-	highestLimit,
 	limitAlarm,
 	limitPace,
 	orderLimits,
@@ -73,8 +72,6 @@ describe("limits", () => {
 			orderLimits(given).map(({ id }) => id),
 			["Gemini:5h", "Gemini:7d", "Claude:7d"],
 		);
-		assert.equal(highestLimit([{ id: "a", title: "A", windows: given, checkedAt: NO_TIME }]), 16.8);
-		assert.equal(highestLimit([]), undefined);
 	});
 
 	it("brings a source's figures into range and leaves out a reset it doesn't know", () => {

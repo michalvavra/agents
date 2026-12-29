@@ -1,7 +1,8 @@
 // Reads what Pi Roam's sessions used from their stores: `<data>/workers/<session>/store.sqlite`, and each session's
 // folder from the server's own. Pi Roam publishes neither layout, so this file is the one place that knows them and the
 // one to fix when an update changes them: every read is checked, and a failure is a problem the page shows and the log
-// names. Strictly read only: it opens no store for writing and makes no file beside one.
+// names. It opens every store read only: no store and no write-ahead log (`-wal`) changes. SQLite itself may make or
+// rewrite the log's index (`-shm`) beside a store that has a log, as after a worker that crashed.
 
 import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
@@ -64,10 +65,10 @@ async function stampOf(path: string): Promise<string> {
 }
 
 /**
- * Opens the store at `path` to read. A store at rest has no write-ahead log, and SQLite would want to make its files to
- * open it, so it is opened as one that doesn't change.
+ * Opens the store at `path` to read; a write on it is refused. A store at rest has no write-ahead log, and SQLite would
+ * want to make its files to open it, so it is opened as one that doesn't change.
  */
-function opened(path: string, atRest: boolean): DatabaseSync {
+export function openStoreReadOnly(path: string, atRest: boolean): DatabaseSync {
 	const url = pathToFileURL(path);
 	if (atRest) url.searchParams.set("immutable", "1");
 	return new DatabaseSync(url, { readOnly: true, timeout: 500 });
@@ -150,7 +151,7 @@ export class SessionReader {
 		if (kept.stamp === stamp) return;
 		const read: KeptSession["answers"] = [];
 		let { through } = kept;
-		const store = opened(path, log === "");
+		const store = openStoreReadOnly(path, log === "");
 		try {
 			const next = store.prepare(ANSWERS);
 			for (;;) {
@@ -199,7 +200,7 @@ export class SessionReader {
 	/** Each session's folder, as the page names it. */
 	async #folders(path: string): Promise<Map<string, string>> {
 		const log = await stampOf(`${path}-wal`);
-		const store = opened(path, log === "");
+		const store = openStoreReadOnly(path, log === "");
 		let rows: ReturnType<ReturnType<DatabaseSync["prepare"]>["all"]>;
 		try {
 			rows = store.prepare(FOLDERS).all();

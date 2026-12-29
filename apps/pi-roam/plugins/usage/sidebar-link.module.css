@@ -3,22 +3,8 @@
 	inline-size: 100%;
 }
 
-/* The limit stands at the row's end, as the other rows' times and counts do. */
+/* The ring stands at the row's end, as the other rows' times and counts do. */
 .name {
 	flex: 1;
 	text-align: start;
-}
-
-.limit {
-	font: var(--semantic-typography-ui-secondary);
-	font-variant-numeric: tabular-nums;
-	color: var(--semantic-color-text-secondary);
-}
-
-.limit[data-alarm="warning"] {
-	color: var(--semantic-color-text-warning);
-}
-
-.limit[data-alarm="negative"] {
-	color: var(--semantic-color-text-negative);
 }

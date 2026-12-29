@@ -11,12 +11,19 @@ import { messages } from "./messages.ts";
 import { UsageSidebarLink } from "./sidebar-link.tsx";
 import { UsagePageView } from "./usage-page.tsx";
 import { usageRoute } from "./usage-route.ts";
+import { SETTINGS_READ, UsageSettings } from "./usage-settings.tsx";
 import { UsageSheetView } from "./usage-sheet.tsx";
 
 export default defineFacet((_host, self) => {
 	const title = messages.message("title");
 	// No view: the sidebar's tree lists every thing that has one, and this has its link at the top.
-	thingPage(self, UsageOverviewKind, { title, icon: MonitoringIcon, views: [], configuration: true });
+	thingPage(self, UsageOverviewKind, {
+		title,
+		icon: MonitoringIcon,
+		views: [],
+		configuration: true,
+		settings: { component: UsageSettings, read: SETTINGS_READ },
+	});
 	// Search is 2.
 	self.contribute(CodingRailSections, [{ slot: "header", part: UsageLink, order: 3, component: UsageSidebarLink }]);
 	modalRouteView(self, { id: UsageSheet, component: UsageSheetView, route: usageRoute });

@@ -9,10 +9,13 @@ import { SubscriptionsSection } from "./subscriptions-section.tsx";
 import { type UsageHeld, useUsageThing } from "./usage-hold.ts";
 import styles from "./usage-page.module.css";
 
+/** What the page reads from the start; the sessions' stats and the sidebar's limit only where they show. */
+const PAGE_READ = ["snapshot"] as const;
+
 /** The page, in a session's tab or the sheet: it finds the one Usage thing by itself. */
 export function UsagePageView({ route }: { readonly route: ViewRoute<UsageSection> }) {
 	const { t } = useMessages(messages);
-	const hold = useUsageThing();
+	const hold = useUsageThing(PAGE_READ);
 	switch (hold.kind) {
 		case "loading":
 			return <Text className={styles.page}>{t("loading")}</Text>;

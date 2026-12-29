@@ -1,9 +1,11 @@
 # Usage
 
-How much of your AI subscriptions is used, when their limits reset, and what your Pi Roam sessions used. It opens from a link below the sidebar's Search, which ends with your most used limit, or as a tab beside a chat (the "+" menu).
+How much of your AI subscriptions is used, when their limits reset, and what your Pi Roam sessions used. It opens from a link below the sidebar's Search, which ends with a circle of one limit, or as a tab beside a chat (the "+" menu).
 
 - **Subscriptions**: Radius's prepaid credit, then every provider's limits: how much is used, and when it resets. The mark on a bar is how much of the time has passed.
 - **Sessions**: what Pi Roam's sessions used in the last 7, 30 or 90 days, by provider, model, folder, weekday and time of day. A provider opens to its models. **Paid** is what providers billed by use cost. `*` marks what a subscription covers: its price on the API, not a real cost. Only admins see it, as it names folders.
+
+The circle beside Usage in the sidebar is how much of one limit is used, the number in it the percentage; hover or focus the link to see whose limit it is. It shows Claude's week until you choose another in **Global's Settings → Usage → Sidebar circle**: any limit the subscriptions report now, or the most used one. The choice is one for the whole Pi, for everyone from Editor up to change. While the chosen limit isn't reported (its plugin is off, or it is signed out and has no figures), the circle shows the most used one and says so; the choice stays. When a read fails, the circle keeps the last figure and says when it was read, until that limit has reset.
 
 The last figures show at once, from Pi's cache folder (`<cache>/michalvavra.usage/`, safe to delete). While you look, figures older than 5 minutes are read again in the background; a refresh button reads them now. Nothing is read while nobody looks.
 
@@ -47,7 +49,7 @@ What other plugins may import:
 
 ## Sessions
 
-Pi Roam has no API for the use of all sessions, so `session-reader.server.ts` reads its files, strictly read only:
+Pi Roam has no API for the use of all sessions, so `session-reader.server.ts` reads its files. It opens them read only, so no store and no write-ahead log (`-wal`) changes; SQLite may make or rewrite the log's index (`store.sqlite-shm`) beside a store that has a log, as after a worker that crashed:
 
 - `<data>/workers/<session>/store.sqlite`, table `pi.harness.durable:entries`: each `pi.assistant` entry's provider, model, time, tokens and price.
 - `<data>/server/store.sqlite`, table `pi.sessions.store:pi.sessions.agents`: each session's folder.

@@ -1,0 +1,72 @@
+/* As high as the text's line it ends, so a row with a ring is no higher than its neighbours. */
+.ring {
+	flex: none;
+	inline-size: var(--semantic-dimension-size-small);
+	block-size: var(--semantic-dimension-size-small);
+	overflow: visible;
+}
+
+.track,
+.arc {
+	fill: none;
+}
+
+/* A part of the text's colour, not a fill's token: it stands on the row's hover fill as well. */
+.track {
+	stroke: color-mix(in oklch, var(--semantic-color-text-primary) 16%, transparent);
+}
+
+.arc {
+	stroke: var(--semantic-color-icon-link);
+	stroke-linecap: round;
+	transform: rotate(-90deg);
+	transform-origin: center;
+}
+
+.ring[data-alarm="warning"] .arc {
+	stroke: var(--semantic-color-border-warning);
+}
+
+.ring[data-alarm="negative"] .arc {
+	stroke: var(--semantic-color-border-negative);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.arc {
+		transition:
+			stroke-dasharray var(--semantic-transition-movement-indicator),
+			stroke-dashoffset var(--semantic-transition-movement-indicator);
+	}
+}
+
+/* In the drawing's units: it keeps its place in the ring at any size. */
+.number {
+	fill: var(--semantic-color-text-primary);
+	font-family: var(--semantic-font-family-ui);
+	font-size: 13px;
+	font-weight: var(--semantic-font-weight-ui-selected);
+	text-anchor: middle;
+	dominant-baseline: central;
+}
+
+/* Three digits, as large as the circle takes them, and thin: the font's slashed zeros would fill up. */
+.number[data-wide] {
+	font-size: 12px;
+	font-weight: var(--semantic-typography-ui-primary-font-weight);
+	letter-spacing: -0.05em;
+}
+
+@media (forced-colors: active) {
+	.track {
+		stroke: GrayText;
+	}
+
+	.arc,
+	.ring[data-alarm] .arc {
+		stroke: Highlight;
+	}
+
+	.number {
+		fill: CanvasText;
+	}
+}

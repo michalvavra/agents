@@ -133,18 +133,57 @@ export type RefreshSubscriptions = Static<typeof RefreshSubscriptions>;
 export const RefreshSessions = obj({ maxAge: opt(num()) });
 export type RefreshSessions = Static<typeof RefreshSessions>;
 
+/** A limit as people know it. Not its window's id: a source may count its windows, and the count moves. */
+export const LimitChoice = obj({
+	kind: lit("limit"),
+	/** The source's id: "claude-code". */
+	source: str({ min: 1, max: 200 }),
+	/** The window's name and period: "Claude", "7d". */
+	name: str({ min: 1, max: 200 }),
+	period: str({ min: 1, max: 200 }),
+});
+export type LimitChoice = Static<typeof LimitChoice>;
+
+/** Which limit the sidebar shows: always the same one, or whichever is used the most. */
+export const SidebarLimit = union([LimitChoice, obj({ kind: lit("mostUsed") })]);
+export type SidebarLimit = Static<typeof SidebarLimit>;
+
+/** Until someone chooses: Claude's week over all models. */
+export const DEFAULT_SIDEBAR_LIMIT: SidebarLimit = {
+	kind: "limit",
+	source: "claude-code",
+	name: "Claude",
+	period: "7d",
+};
+
 /** The one Usage thing. The sessions' stats name folders, so only admins get them. */
 export const UsageOverviewKind = usagePlugin.thing("overview", {
 	version: 1,
-	state: { snapshot: UsageSnapshot, sessions: SessionStats },
+	state: {
+		snapshot: UsageSnapshot,
+		sessions: SessionStats,
+		/** One for the Pi: everybody's sidebar shows the same limit. It may name one that isn't reported now. */
+		sidebarLimit: SidebarLimit,
+	},
 	methods: {
 		usage: method(obj({}), UsageSnapshot),
 		refresh: method(RefreshSubscriptions, nul()),
 		refreshSessions: method(RefreshSessions, nul()),
+		setSidebarLimit: method(obj({ limit: SidebarLimit }), nul()),
 	},
 	ticks: {
-		view: { label: messages.message("tickView"), for: "people", gives: ["snapshot"], atLeast: participant },
-		manage: { label: messages.message("tickManage"), for: "people", gives: ["view", "refresh"], atLeast: editor },
+		view: {
+			label: messages.message("tickView"),
+			for: "people",
+			gives: ["snapshot", "sidebarLimit"],
+			atLeast: participant,
+		},
+		manage: {
+			label: messages.message("tickManage"),
+			for: "people",
+			gives: ["view", "refresh", "setSidebarLimit"],
+			atLeast: editor,
+		},
 		stats: {
 			label: messages.message("tickStats"),
 			for: "people",
