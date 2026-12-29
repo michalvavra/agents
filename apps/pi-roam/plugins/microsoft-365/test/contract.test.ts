@@ -6,13 +6,16 @@ import { describe, it } from "node:test";
 import { Microsoft365Kind, SendApproval, WriteApproval } from "../contract.ts";
 
 describe("Microsoft365Kind", () => {
-	it("is version 3, over versions 1 and 2 as they were", () => {
+	it("is version 4, over versions 1 to 3 as they were", () => {
 		assert.deepEqual(
-			Microsoft365Kind.info.versions.map(({ contract }) => [contract.name, contract.version, contract.fingerprint]),
+			Microsoft365Kind.info.versions
+
+				.map(({ contract }) => [contract.name, contract.version, contract.fingerprint]),
 			[
 				["michalvavra.microsoft-365.connection", 1, "3a55a4c38634f328"],
 				["michalvavra.microsoft-365.connection", 2, "b4589b5da26b1df2"],
 				["michalvavra.microsoft-365.connection", 3, "c136c29890b23a35"],
+				["michalvavra.microsoft-365.connection", 4, "89b13d4b35791b1e"],
 			],
 		);
 	});

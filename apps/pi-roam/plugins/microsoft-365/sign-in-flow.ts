@@ -4,7 +4,8 @@
 
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer, type RequestListener, type Server } from "node:http";
-import type { ConfiguredAccount } from "./account-config.ts";
+import type { AccountApp } from "./account-store.ts";
+import { SIGN_IN_REDIRECT_URI, SIGN_IN_SCOPES } from "./own.ts";
 import type { MicrosoftSignIn, SignInStore } from "./sign-in-store.ts";
 import { type FetchFunction, microsoftOAuthUrl, requestMicrosoftTokens, TokenRefusal } from "./token-request.ts";
 
@@ -16,32 +17,38 @@ export type SignInFlow = {
 	/** `email`'s access token, refreshed when it is about to run out, or always with `renew`. */
 	accessToken(email: string, renew?: boolean): Promise<string>;
 	/** Starts `account`'s sign-in, ending one still waiting; answers the page at Microsoft to open. */
-	startSignIn(account: ConfiguredAccount): Promise<string>;
+	startSignIn(account: AccountApp): Promise<string>;
+	/** Ends `email`'s sign-in if it is the one waiting: its account went or signs in through another app. */
+	cancelSignIn(email: string): Promise<void>;
 	/** Ends a sign-in still waiting and starts none any more; tokens are still given, for calls that are ending. */
 	close(): Promise<void>;
 };
 
-/** Signs accounts in and keeps them in `store`; `fetch` is a test's own. */
-export function createSignInFlow(store: SignInStore, fetch: FetchFunction = globalThis.fetch): SignInFlow {
+/** Signs accounts in and keeps them in `store`; `fetch` and `redirectUri` are a test's own. */
+export function createSignInFlow(
+	store: SignInStore,
+	fetch: FetchFunction = globalThis.fetch,
+	redirectUri = SIGN_IN_REDIRECT_URI,
+): SignInFlow {
 	/** The listener waiting for a browser: one at a time, since they share the address. */
-	let waiting: Server | undefined;
+	let waiting: { readonly email: string; readonly server: Server } | undefined;
 	/** Aborted once the flow closed: no listener opens, and a code being exchanged signs nobody in. */
 	const closing = new AbortController();
 	/** One refresh per account at a time: calls side by side share it. */
 	const refreshing = new Map<string, Promise<MicrosoftSignIn>>();
 
 	/** Makes `next` the one listener waiting, and frees the port of the one before. */
-	const replaceWaiting = async (next: Server | undefined) => {
+	const replaceWaiting = async (next: typeof waiting) => {
 		const before = waiting;
 		waiting = next;
-		await closeListener(before);
+		await closeListener(before?.server);
 	};
 
 	const refresh = async (signIn: MicrosoftSignIn): Promise<MicrosoftSignIn> => {
 		const { email, clientId, tenant, scopes, refreshToken } = signIn;
 		const ended = async () => {
 			// Settings offers Sign in again.
-			await store.remove(email);
+			await store.remove(email, signIn);
 			return signedOutError(email);
 		};
 		if (refreshToken === "") throw await ended();
@@ -55,13 +62,13 @@ export function createSignInFlow(store: SignInStore, fetch: FetchFunction = glob
 		});
 		const next = { ...signIn, ...tokens, refreshToken: tokens.refreshToken || refreshToken };
 		// Signed out while it was asked: it stays signed out.
-		if (!(await store.renew(next))) throw signedOutError(email);
+		if (!(await store.renew(signIn, next))) throw signedOutError(email);
 		return next;
 	};
 
 	/** Keeps the sign-in that `code`, brought back by the browser, stands for. */
-	const finishSignIn = async (account: ConfiguredAccount, code: string, verifier: string) => {
-		const { email, clientId, tenant, redirectUri, scopes } = account;
+	const finishSignIn = async (account: AccountApp, code: string, verifier: string) => {
+		const { email, clientId, tenant } = account;
 		const tokens = await requestMicrosoftTokens(
 			fetch,
 			tenant,
@@ -71,12 +78,12 @@ export function createSignInFlow(store: SignInStore, fetch: FetchFunction = glob
 				code,
 				redirect_uri: redirectUri,
 				code_verifier: verifier,
-				scope: scopes.join(" "),
+				scope: SIGN_IN_SCOPES.join(" "),
 			},
 			closing.signal,
 		);
 		closing.signal.throwIfAborted();
-		await store.keep({ ...tokens, email, clientId, tenant, scopes });
+		await store.keep({ ...tokens, email, clientId, tenant, scopes: SIGN_IN_SCOPES });
 	};
 
 	return {
@@ -90,7 +97,7 @@ export function createSignInFlow(store: SignInStore, fetch: FetchFunction = glob
 		},
 
 		async startSignIn(account) {
-			const redirect = localRedirect(account.redirectUri);
+			const redirect = new URL(redirectUri);
 			await replaceWaiting(undefined);
 			const verifier = randomBytes(32).toString("base64url");
 			const state = randomBytes(16).toString("base64url");
@@ -109,8 +116,12 @@ export function createSignInFlow(store: SignInStore, fetch: FetchFunction = glob
 			const timer = setTimeout(() => server.close(), SIGN_IN_TIMEOUT_MS);
 			timer.unref();
 			server.once("close", () => clearTimeout(timer));
-			await replaceWaiting(server);
-			return authorizePage(account, state, verifier);
+			await replaceWaiting({ email: account.email, server });
+			return authorizePage(account, redirectUri, state, verifier);
+		},
+
+		async cancelSignIn(email) {
+			if (waiting?.email === email) await replaceWaiting(undefined);
 		},
 
 		async close() {
@@ -149,30 +160,20 @@ function browserReturn(
 }
 
 /** The page at Microsoft where a person signs `account` in. */
-function authorizePage(account: ConfiguredAccount, state: string, verifier: string): string {
+function authorizePage(account: AccountApp, redirectUri: string, state: string, verifier: string): string {
 	const url = microsoftOAuthUrl(account.tenant, "authorize");
 	url.search = new URLSearchParams({
 		client_id: account.clientId,
 		response_type: "code",
-		redirect_uri: account.redirectUri,
+		redirect_uri: redirectUri,
 		response_mode: "query",
-		scope: account.scopes.join(" "),
+		scope: SIGN_IN_SCOPES.join(" "),
 		state,
 		code_challenge: createHash("sha256").update(verifier).digest("base64url"),
 		code_challenge_method: "S256",
 		login_hint: account.email,
 	}).toString();
 	return url.toString();
-}
-
-/** `redirectUri` as an address to listen at; throws unless it is a port of this machine. */
-function localRedirect(redirectUri: string): URL {
-	const redirect = new URL(redirectUri);
-	const local = redirect.hostname === "localhost" || redirect.hostname === "127.0.0.1";
-	if (redirect.protocol !== "http:" || !local || redirect.port === "") {
-		throw new Error("redirect_uri must be http://localhost:<port>/<path>");
-	}
-	return redirect;
 }
 
 async function openListener(server: Server, { port, hostname }: URL): Promise<void> {

@@ -1,7 +1,7 @@
 // The lists other plugins' pages show: unread mail and calendar events, or that nobody is signed in. Both are read as
 // the caller asks and stop when the caller goes.
 
-import type { AccountConfig } from "./account-config.ts";
+import type { AccountList } from "./connection-accounts.ts";
 import type { EventRow, EventsAnswer, MailAnswer, MailRow } from "./contract.ts";
 import { type GraphClient, runGraphCall } from "./graph-client.ts";
 import { graphRecord, graphRecords, graphText, httpsLink } from "./graph-json.ts";
@@ -10,7 +10,7 @@ const MAIL_PAGE_SIZE = 10;
 const EVENTS_MAX = 50;
 
 /** The overview of the accounts of `accounts`, read through `graph`. */
-export function createOutlookOverview(accounts: AccountConfig, graph: GraphClient) {
+export function createOutlookOverview(accounts: AccountList, graph: GraphClient) {
 	const isSignedOut = async () => !(await accounts.listAccounts()).accounts.some((one) => one.signedIn);
 
 	return {

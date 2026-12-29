@@ -1,11 +1,8 @@
-// A stand-in for Microsoft: a config with one account, its sign-in in memory, and every request kept and answered by the
-// case.
+// A stand-in for Microsoft: one account, its sign-in in memory, and every request kept and answered by the case.
 
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import type { TestContext } from "node:test";
-import { createAccountConfig } from "../account-config.ts";
+import type { AccountApp } from "../account-store.ts";
+import type { AccountList } from "../connection-accounts.ts";
 import { createGraphClient } from "../graph-client.ts";
 import { createSignInFlow } from "../sign-in-flow.ts";
 import type { FetchFunction } from "../token-request.ts";
@@ -13,6 +10,8 @@ import { annSignIn, memorySignIns } from "./memory-sign-ins.ts";
 
 export const EMAIL = "ann@example.com";
 export const REDIRECT = "http://localhost:53999/callback";
+/** The account, and the app it signs in through. */
+export const ANN: AccountApp = { email: EMAIL, clientId: "client", tenant: "tenant" };
 /** A sign-in's end far enough away that nothing renews it. */
 export const LATER = Date.now() + 3_600_000;
 
@@ -25,10 +24,6 @@ export function microsoftStandIn(
 	expiry: number | null,
 	answer: (sent: SentRequest) => Response | Promise<Response>,
 ) {
-	const folder = mkdtempSync(join(tmpdir(), "ms365-"));
-	t.after(() => rmSync(folder, { recursive: true }));
-	const account = { email: "Ann@Example.com", client_id: "client", tenant: "tenant", redirect_uri: REDIRECT };
-	writeFileSync(join(folder, "config.json"), JSON.stringify({ accounts: [account] }));
 	const store = memorySignIns(expiry === null ? [] : [annSignIn(expiry)]);
 	const sent: SentRequest[] = [];
 	const fetch: FetchFunction = async (url, init = {}) => {
@@ -36,8 +31,12 @@ export function microsoftStandIn(
 		sent.push(one);
 		return answer(one);
 	};
-	const accounts = createAccountConfig(store, folder);
-	const signIns = createSignInFlow(store, fetch);
+	const accounts: AccountList = {
+		listAccounts: async () => ({
+			accounts: [{ email: EMAIL, signedIn: (await store.read(EMAIL)) !== undefined }],
+		}),
+	};
+	const signIns = createSignInFlow(store, fetch, REDIRECT);
 	t.after(() => signIns.close());
 	return { store, accounts, signIns, sent, graph: createGraphClient(accounts, signIns, fetch) };
 }

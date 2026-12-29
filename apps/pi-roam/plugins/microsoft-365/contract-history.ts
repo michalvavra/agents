@@ -1,4 +1,4 @@
-// The kind as versions 1 and 2 declared it, kept so what was made under them goes on under the next one, with the
+// The kind as versions 1 to 3 declared it, kept so what was made under them goes on under the next one, with the
 // schemas of those versions that still hold (`contract.ts` gives them to everyone). Never changed: a schema that has to
 // change is declared anew in `contract.ts`, which evolves the last version here.
 
@@ -273,3 +273,37 @@ export const Microsoft365KindV2 = Microsoft365KindV1.evolve((e) =>
 		.changeTick("graphRead", { gives: ["read", "listAccounts", "searchMail", "readThread"] })
 		.changeTick("graphWrite", { gives: ["write", "draftMail", "draftReply", "previewDraft", "sendDraft"] }),
 );
+
+/** What a search looks for; every field narrows it. */
+export const MailSearch = obj({
+	...MailSearchFields,
+	/** Only mail received at or after this instant (ISO). */
+	since: opt(str({ min: 10, max: 40 })),
+	/** Gives each mail's text in place of its preview. */
+	texts: opt(bool()),
+	/** Gives each mail's address in Outlook. */
+	links: opt(bool()),
+});
+export type MailSearch = Static<typeof MailSearch>;
+
+/** A page of found mail, the newest first. */
+export const FoundMail = obj({
+	account: str(),
+	rows: arr(
+		obj({
+			...FoundMailFields,
+			preview: opt(str()),
+			/** What the mail says, without what it quotes and its links' addresses. */
+			text: opt(str()),
+			/** `text` is only its start: read_thread gives it whole. */
+			cut: opt(bool()),
+			link: opt(str()),
+		}),
+	),
+	/** The next page, given back as `next` (`""`: none). */
+	next: str(),
+});
+export type FoundMail = Static<typeof FoundMail>;
+
+/** Version 3: a search gives the mails' texts, so what is new takes one call. */
+export const Microsoft365KindV3 = Microsoft365KindV2.evolve((e) => e.method("searchMail", MailSearch, FoundMail));

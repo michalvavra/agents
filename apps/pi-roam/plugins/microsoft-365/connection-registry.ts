@@ -4,7 +4,7 @@
 
 import type { ThingId } from "@earendil-works/pi-roam/v1";
 import type { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
-import { createAccountConfig } from "./account-config.ts";
+import { createConnectionAccounts } from "./connection-accounts.ts";
 import { createGraphClient } from "./graph-client.ts";
 import { createMailDrafts } from "./mail-drafts.ts";
 import { createMailSearch } from "./mail-search.ts";
@@ -18,17 +18,23 @@ export type ConnectionParts = ReturnType<typeof createConnectionParts>;
 /** The connections in use. Outside its life it still serves the calls that are ending, and starts no sign-in. */
 export class ConnectionRegistry {
 	readonly #connections = new Map<ThingId, ConnectionParts>();
+	readonly #moved = Promise.withResolvers<void>();
 	#isOpen = false;
 
 	/** The parts of connection `thing`, made at its first call. */
 	partsOf(host: ServerRuntime["host"], thing: ThingId): ConnectionParts {
 		const kept = this.#connections.get(thing);
 		if (kept !== undefined) return kept;
-		const made = createConnectionParts(host, thing);
+		const made = createConnectionParts(host, thing, this.#moved.promise);
 		// Its close takes effect at once, and it has no listener yet to wait for.
 		if (!this.#isOpen) void made.signIns.close();
 		this.#connections.set(thing, made);
 		return made;
+	}
+
+	/** The accounts of older versions moved, or as many as can be now: calls stop waiting for them. */
+	settleMove(): void {
+		this.#moved.resolve();
 	}
 
 	/** Lets sign-ins start: connections made before are made anew. */
@@ -51,10 +57,10 @@ export class ConnectionRegistry {
 	}
 }
 
-function createConnectionParts(host: ServerRuntime["host"], thing: ThingId) {
+function createConnectionParts(host: ServerRuntime["host"], thing: ThingId, moved: Promise<void>) {
 	const store = secretSignInStore(host, thing);
-	const accounts = createAccountConfig(store);
 	const signIns = createSignInFlow(store);
+	const accounts = createConnectionAccounts(host, thing, signIns, moved);
 	const graph = createGraphClient(accounts, signIns);
 	return {
 		store,

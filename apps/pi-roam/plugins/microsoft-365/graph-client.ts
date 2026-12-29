@@ -1,8 +1,8 @@
 // Calls to Microsoft Graph as a signed-in account. A token is only ever sent to Graph itself: any other address is
 // refused, and a download's redirect elsewhere drops it (`fetch` does across origins).
 
-import type { AccountConfig } from "./account-config.ts";
 import { createAccountQueue, retryWhileThrottled } from "./account-queue.ts";
+import type { AccountList } from "./connection-accounts.ts";
 import type { GraphAnswer } from "./contract.ts";
 import { normalizeEmailAddress } from "./email-address.ts";
 import { graphRecord, graphText } from "./graph-json.ts";
@@ -45,7 +45,7 @@ export function graphUrl(path: string, query: Readonly<Record<string, string>> =
 
 /** Graph as the accounts of `accounts`, with the tokens of `signIns`; `fetch` is a test's own. */
 export function createGraphClient(
-	accounts: AccountConfig,
+	accounts: AccountList,
 	signIns: Pick<SignInFlow, "accessToken">,
 	fetch: FetchFunction = globalThis.fetch,
 ): GraphClient {

@@ -4,14 +4,15 @@ Outlook mail, calendar and the rest of Microsoft Graph for agents and apps. Sign
 
 ## For people
 
-One connection per Pi, "Microsoft 365" in Global's Settings: its accounts, Sign in and Sign out (Admins). Accounts are
-those of `~/.pi/microsoft-365/config.json`, which holds no secret:
+One connection per Pi: **Global's Settings → Microsoft 365**. Admins add accounts there, change, remove and sign them in
+and out. An account needs an app registration in Microsoft Entra:
 
-```json
-{ "accounts": [{ "email": "you@example.com", "client_id": "…", "tenant": "…" }] }
-```
+- its **Application (client) ID** and **Directory (tenant) ID**, both on the registration's Overview. The tenant may also
+  be a domain, or `common` (the default), `organizations` or `consumers`.
+- the redirect URI `http://localhost:53134/callback`, registered under mobile and desktop applications.
 
-Sign in from a browser on the machine Pi runs on.
+Sign in from a browser on the machine Pi runs on. Changing the client ID or the tenant signs the account out, and
+removing an account deletes its sign-in. An account with another email is another account.
 
 **An email an agent wants to send** shows in the conversation and the Inbox: Send, Edit or Don't send. If the draft
 changes in Outlook meanwhile, nothing is sent. Text with formatting can only be edited in Outlook.
@@ -59,5 +60,6 @@ pnpm run test:page
 ```
 
 `server.ts`, `worker.ts` and `web.tsx` only wire things up; each other file's head says what it holds. What a live Pi
-keeps must stay as it is: the kind's versions (`contract-history.ts`), the sign-ins' JSON (`sign-in-store.ts`), the
-approvals' memos (`write-approval.ts`, `send-approval.ts`) and the draft's digest (`mail-drafts.ts`).
+keeps must stay as it is: the kind's versions (`contract-history.ts`), the tables (`account-store.ts`), the sign-ins'
+JSON (`sign-in-store.ts`), the approvals' memos (`write-approval.ts`, `send-approval.ts`) and the draft's digest
+(`mail-drafts.ts`).

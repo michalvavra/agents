@@ -19,14 +19,15 @@ export function annSignIn(expiresAt: number): MicrosoftSignIn {
 export function memorySignIns(signIns: readonly MicrosoftSignIn[]): SignInStore {
 	const kept = new Map(signIns.map((one) => [one.email, one]));
 	return {
-		emails: async () => [...kept.keys()],
 		read: async (email) => kept.get(email),
 		keep: async (signIn) => void kept.set(signIn.email, signIn),
-		renew: async (signIn) => {
-			if (!kept.has(signIn.email)) return false;
-			kept.set(signIn.email, signIn);
+		renew: async (before, next) => {
+			if (kept.get(before.email)?.refreshToken !== before.refreshToken) return false;
+			kept.set(next.email, next);
 			return true;
 		},
-		remove: async (email) => void kept.delete(email),
+		remove: async (email, ended) => {
+			if (ended === undefined || kept.get(email)?.refreshToken === ended.refreshToken) kept.delete(email);
+		},
 	};
 }

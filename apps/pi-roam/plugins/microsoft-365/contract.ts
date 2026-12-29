@@ -1,9 +1,9 @@
 // Microsoft 365 (`michalvavra.microsoft-365.connection`): one thing in the Pi, seeded at Global. It calls Microsoft
-// Graph as the accounts of `~/.pi/microsoft-365/config.json`, their sign-ins kept in Pi's Secrets. Data only: every
+// Graph as the accounts people add on its Settings face, their sign-ins kept in Pi's Secrets. Data only: every
 // facet imports it, and other plugins do.
 
-import { arr, bool, type IdOf, obj, opt, participant, type Static, str } from "@earendil-works/pi-roam/v1";
-import { FoundMailFields, MailSearchFields, Microsoft365KindV2, SendAnswer, SendPreview } from "./contract-history.ts";
+import { arr, bool, type IdOf, nul, obj, opt, participant, type Static, str } from "@earendil-works/pi-roam/v1";
+import { Account, Microsoft365KindV3, SendAnswer, SendPreview } from "./contract-history.ts";
 import { messages } from "./messages.ts";
 import { APPROVAL_CHARS_MAX } from "./own.ts";
 import { microsoft365Plugin } from "./plugin.ts";
@@ -11,15 +11,16 @@ import { microsoft365Plugin } from "./plugin.ts";
 // Unchanged since the version that brought them.
 export {
 	Account,
-	Accounts,
 	DraftMade,
 	EventRow,
 	EventsAnswer,
+	FoundMail,
 	GraphAnswer,
 	GraphRead,
 	GraphWrite,
 	MailAnswer,
 	MailRow,
+	MailSearch,
 	NewDraft,
 	ReplyDraft,
 	SendAnswer,
@@ -28,39 +29,43 @@ export {
 	Thread,
 } from "./contract-history.ts";
 
-/** What a search looks for; every field narrows it. */
-export const MailSearch = obj({
-	...MailSearchFields,
-	/** Only mail received at or after this instant (ISO). */
-	since: opt(str({ min: 10, max: 40 })),
-	/** Gives each mail's text in place of its preview. */
-	texts: opt(bool()),
-	/** Gives each mail's address in Outlook. */
-	links: opt(bool()),
-});
-export type MailSearch = Static<typeof MailSearch>;
+/** An account as a list of them gives it. */
+export const Accounts = obj({ accounts: arr(Account) });
+export type Accounts = Static<typeof Accounts>;
 
-/** A page of found mail, the newest first. */
-export const FoundMail = obj({
-	account: str(),
-	rows: arr(
-		obj({
-			...FoundMailFields,
-			preview: opt(str()),
-			/** What the mail says, without what it quotes and its links' addresses. */
-			text: opt(str()),
-			/** `text` is only its start: read_thread gives it whole. */
-			cut: opt(bool()),
-			link: opt(str()),
+/** An account as Settings shows it: the app in Microsoft Entra it signs in through, and whether it is signed in. */
+export const ConfiguredAccount = obj({ email: str(), clientId: str(), tenant: str(), signedIn: bool() });
+export type ConfiguredAccount = Static<typeof ConfiguredAccount>;
+
+const AccountEmail = str({ min: 1, max: 320 });
+const ClientIdText = str({ max: 100 });
+/** A directory's id or domain, or one of Microsoft's own words; `""`: "common". Checked by `account-fields.ts`. */
+const TenantText = str({ max: 253 });
+
+/** An account to add, as typed. */
+export const NewAccount = obj({ email: AccountEmail, clientId: ClientIdText, tenant: TenantText });
+export type NewAccount = Static<typeof NewAccount>;
+
+/** A change of the account `email`: what is left out stays. */
+export const AccountChange = obj({ email: AccountEmail, clientId: opt(ClientIdText), tenant: opt(TenantText) });
+export type AccountChange = Static<typeof AccountChange>;
+
+/**
+ * The connection. Version 4: its accounts are its own, set by who may sign them in (`manage`, people only), and live
+ * for who may see them; no config file any more.
+ */
+export const Microsoft365Kind = Microsoft365KindV3.evolve((e) =>
+	e
+		.addState("accounts", arr(ConfiguredAccount))
+		.result("listAccounts", Accounts)
+		.addMethod("addAccount", NewAccount, nul())
+		.addMethod("editAccount", AccountChange, nul())
+		.addMethod("removeAccount", obj({ email: AccountEmail }), nul())
+		.changeTick("view", { gives: ["accounts", "listAccounts", "listUnreadMail", "listEvents"] })
+		.changeTick("manage", {
+			gives: ["view", "addAccount", "editAccount", "removeAccount", "startSignIn", "signOut"],
 		}),
-	),
-	/** The next page, given back as `next` (`""`: none). */
-	next: str(),
-});
-export type FoundMail = Static<typeof FoundMail>;
-
-/** The connection. Version 3: a search gives the mails' texts, so what is new takes one call. */
-export const Microsoft365Kind = Microsoft365KindV2.evolve((e) => e.method("searchMail", MailSearch, FoundMail));
+);
 
 /** A connection's id. */
 export type Microsoft365Id = IdOf<typeof Microsoft365Kind>;

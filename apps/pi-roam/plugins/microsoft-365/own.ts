@@ -1,5 +1,5 @@
-// Limits this plugin's own files share: how much of a mail or a call a person is shown before they approve it. Private:
-// no other plugin may import it.
+// What only this plugin's own files share: how much of a mail or a call a person is shown before they approve it, and
+// where a sign-in comes back to. Private: no other plugin may import it.
 
 /** A mail's longest text: what a person is shown whole before it goes. */
 export const MAIL_TEXT_CHARS_MAX = 20_000;
@@ -12,3 +12,15 @@ export const MAIL_RECIPIENTS_MAX = 200;
 
 /** The longest Graph call a person is shown whole. */
 export const APPROVAL_CHARS_MAX = 20_000;
+
+/** How many accounts one connection has at most. */
+export const ACCOUNTS_MAX = 50;
+
+/** How many accounts are read at once: more than can be added, as a move from an older version adds what it finds. */
+export const ACCOUNTS_READ_MAX = 1000;
+
+/** Where Microsoft sends the browser after a sign-in: a port of the machine Pi runs on. Each app registers it. */
+export const SIGN_IN_REDIRECT_URI = "http://localhost:53134/callback";
+
+/** What an account signs in for; `offline_access` keeps it signed in beyond an hour. */
+export const SIGN_IN_SCOPES = ["offline_access", "User.Read", "Mail.ReadWrite", "Mail.Send", "Calendars.ReadWrite"];

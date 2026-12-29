@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "michalvavra.microsoft-365",
+	"version": "0.3.3",
+	"title": "Microsoft 365",
+	"icon": "inbox",
+	"description": "What version 0.3.3 stored, for the tests of an update."
+}

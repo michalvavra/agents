@@ -1,7 +1,13 @@
 # Changelog
 
-## [Unreleased]
+## [0.4.0]
 
+- Accounts are added, changed and removed on the connection's Settings face, by Admins. Accounts in
+  `~/.pi/microsoft-365/config.json` are not read any more; the file is left as it is.
+- A signed-in account moves over by itself, still signed in. One that was only in the file is added again in Settings.
+- Changing an account's client ID or tenant signs it out, and says so first; removing one deletes its sign-in.
+- The redirect URI is always `http://localhost:53134/callback`, and new sign-ins ask for the default scopes.
+- An approval sends one mail at most, also when it is used again or Microsoft didn't answer.
 - A sign-in still waiting for the browser ends when the plugin is updated or its connection deleted, so the next one no
   longer finds its port in use.
 - Signing one account in or out no longer blocks the other accounts' buttons.

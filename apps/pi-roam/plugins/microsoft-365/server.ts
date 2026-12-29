@@ -1,16 +1,17 @@
-// Microsoft 365 on the server: the connection, the two approvals agents ask for, and the kept sign-ins.
+// Microsoft 365 on the server: the connection, the two approvals agents ask for, and its accounts with their sign-ins.
 
 import { contribute, defineFacet } from "@earendil-works/pi-roam/v1";
 import { serveRequestTypes } from "@earendil-works/pi-roam/v1/server";
+import { serveAccountStore } from "./account-store.ts";
 import { ConnectionRegistry } from "./connection-registry.ts";
 import { serveConnection } from "./connection-server.ts";
 import { SendApproval, WriteApproval } from "./contract.ts";
 import { microsoft365Plugin } from "./plugin.ts";
-import { serveSignInRows } from "./sign-in-store.ts";
+import { serveSignInMove } from "./sign-in-move.ts";
 
 export default defineFacet((host, self) => {
 	serveRequestTypes(self, [WriteApproval, SendApproval]);
-	serveSignInRows(host);
+	serveAccountStore(host);
 	const connections = new ConnectionRegistry();
 	// A connection's own object lives only while someone holds it, and a sign-in goes on after its page was left: the
 	// listeners live as long as this object of the server's, and end at an apply.
@@ -20,5 +21,6 @@ export default defineFacet((host, self) => {
 			() => connections.close(),
 		);
 	});
+	serveSignInMove(host, () => connections.settleMove());
 	serveConnection(host, connections);
 });

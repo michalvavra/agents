@@ -2,56 +2,62 @@
 // part, reloaded and closed as an apply and a stop do; no browser and no Microsoft, as no sign-in is finished.
 
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { BACKGROUND_CONTEXT as context, withTicks } from "@earendil-works/pi-roam/v1";
-import { type KindServer, kindServer, type PagePerson } from "@earendil-works/pi-roam/v1/testing";
+import {
+	BACKGROUND_CONTEXT as context,
+	type Ctx,
+	type PiRoamPrincipal,
+	withTicks,
+	type WithTicks,
+} from "@earendil-works/pi-roam/v1";
+import {
+	builtInPlugin,
+	type KindServer,
+	kindServer,
+	type PagePerson,
+	pluginFacet,
+} from "@earendil-works/pi-roam/v1/testing";
 import { type Microsoft365Id, Microsoft365Kind } from "../contract.ts";
+import { SIGN_IN_REDIRECT_URI as REDIRECT } from "../own.ts";
 import server from "../server.ts";
 
 const PLUGIN = { name: "michalvavra.microsoft-365", root: fileURLToPath(new URL("../", import.meta.url)), server };
 const EMAIL = "ann@example.com";
-const REDIRECT = "http://localhost:53998/callback";
-const HOME = process.env.HOME;
+const CLIENT_ID = "11111111-2222-4333-8444-555555555555";
 
-let folder: string;
+type ManagedConnection = WithTicks<(typeof Microsoft365Kind)["contract"], ["manage"]>;
+
 let pi: KindServer<typeof Microsoft365Kind>;
 let admin: PagePerson;
 let connection: Microsoft365Id;
 
-/** Starts a Pi with a connection, and an Admin of it. */
+/** Starts a Pi with a connection that has an account, and an Admin of it. */
 async function startPi() {
-	pi = await kindServer(PLUGIN, Microsoft365Kind, context);
+	pi = await kindServer(PLUGIN, Microsoft365Kind, context, [
+		await pluginFacet(builtInPlugin("secrets"), "server", context),
+	]);
 	admin = await pi.person("Ann");
 	connection = await pi.thingIn(pi.pi, "Microsoft 365");
 	await pi.role(pi.pi, connection, { kind: "person", person: admin.person }, "admin");
+	await managing((manage, ctx) => manage.addAccount({ email: EMAIL, clientId: CLIENT_ID, tenant: "" }, ctx));
 }
 
-beforeEach(async () => {
-	folder = await mkdtemp(join(tmpdir(), "ms365-lifetime-"));
-	await mkdir(join(folder, ".pi", "microsoft-365"), { recursive: true });
-	const account = { email: EMAIL, client_id: "client", tenant: "tenant", redirect_uri: REDIRECT };
-	await writeFile(join(folder, ".pi", "microsoft-365", "config.json"), JSON.stringify({ accounts: [account] }));
-	process.env.HOME = folder;
-	await startPi();
-});
+beforeEach(startPi);
+afterEach(() => pi.close());
 
-afterEach(async () => {
-	await pi.close();
-	process.env.HOME = HOME;
-	await rm(folder, { recursive: true, force: true });
-});
-
-/** Starts Ann's sign-in from a page that is left at once; Microsoft's page to open. */
-function startSignIn(): Promise<string> {
-	return pi.holding(admin, pi.pi, connection, async (ref, ctx) => {
+/** Runs `act` as the Admin, on a page that is left at once. */
+function managing<T>(act: (manage: ManagedConnection, ctx: Ctx<PiRoamPrincipal>) => Promise<T>): Promise<T> {
+	return pi.holding(admin, pi.pi, connection, (ref, ctx) => {
 		const manage = withTicks(ref, "manage");
 		assert.ok(manage);
-		return (await manage.startSignIn({ email: EMAIL }, ctx)).url;
+		return act(manage, ctx);
 	});
+}
+
+/** Starts Ann's sign-in; Microsoft's page to open. */
+async function startSignIn(): Promise<string> {
+	return (await managing((manage, ctx) => manage.startSignIn({ email: EMAIL }, ctx))).url;
 }
 
 /** Whether a sign-in's listener has the port: it refuses a return that isn't its own. */
@@ -80,5 +86,17 @@ describe("a sign-in still waiting", () => {
 		await startPi();
 		await startSignIn();
 		assert.equal(await isListening(), true);
+	});
+
+	it("ends when its account is removed, or signs in through another app", async () => {
+		await startSignIn();
+		assert.equal(await isListening(), true);
+		const tenant = "example.com";
+		await managing((manage, ctx) => manage.editAccount({ email: EMAIL, tenant }, ctx));
+		assert.equal(await isListening(), false);
+		assert.match(await startSignIn(), /^https:\/\/login\.microsoftonline\.com\/example\.com\//);
+		assert.equal(await isListening(), true);
+		await managing((manage, ctx) => manage.removeAccount({ email: EMAIL }, ctx));
+		assert.equal(await isListening(), false);
 	});
 });

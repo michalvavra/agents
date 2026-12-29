@@ -1,8 +1,8 @@
-// Sending on a real server with a real session's worker, Pi's own Secrets and a stand-in for Microsoft: a draft waits
+// Sending and changing on a real server with a real session's worker, Pi's own Secrets and a stand-in for Microsoft: a draft waits
 // for a person, goes as they left it, and never without them.
 
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
@@ -25,6 +25,7 @@ import {
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { FileVaultKind } from "@earendil-works/pi-roam/v1/secrets";
 import { makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
+import { Secrets, withSecret } from "@earendil-works/pi-roam/v1/server/secrets";
 import { AgentConversation, AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	callAnswer,
@@ -38,12 +39,12 @@ import {
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import type { ConversationView } from "@earendil-works/pi-roam/v1/web";
+import { AccountStore } from "../account-store.ts";
 import { Microsoft365Kind, type SendPreview } from "../contract.ts";
 import { secretSignInStore } from "../sign-in-store.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const EMAIL = "ann@example.com";
-const HOME = process.env.HOME;
 const realFetch = globalThis.fetch;
 
 let t: TestServer;
@@ -54,12 +55,6 @@ let calls: { readonly method: string; readonly path: string; readonly body: unkn
 
 beforeEach(async () => {
 	folder = await mkdtemp(join(tmpdir(), "ms365-send-"));
-	await mkdir(join(folder, ".pi", "microsoft-365"), { recursive: true });
-	await writeFile(
-		join(folder, ".pi", "microsoft-365", "config.json"),
-		JSON.stringify({ accounts: [{ email: EMAIL, client_id: "client", tenant: "tenant" }] }),
-	);
-	process.env.HOME = folder;
 	calls = [];
 	globalThis.fetch = async (input, init) => {
 		const url = new URL(input instanceof globalThis.Request ? input.url : String(input));
@@ -87,6 +82,10 @@ beforeEach(async () => {
 		const [row] = (await until(things.list, (list) => list.rows.length > 0, within("the connection", ctx))).rows;
 		return idOf(Microsoft365Kind, row!)!;
 	}, context);
+	await t.host.root(async (ctx) => {
+		const app = { email: EMAIL, clientId: "client", tenant: "tenant" };
+		await (await ctx.get(AccountStore, {})).add({ thing: connection, app }, ctx);
+	}, context);
 	await secretSignInStore(t.host, connection).keep({
 		email: EMAIL,
 		clientId: "client",
@@ -101,7 +100,6 @@ beforeEach(async () => {
 afterEach(async () => {
 	await t?.close(context);
 	globalThis.fetch = realFetch;
-	process.env.HOME = HOME;
 	await rm(folder, { recursive: true, force: true });
 });
 
@@ -157,24 +155,104 @@ describe("sendDraft", () => {
 	});
 });
 
+describe("write", () => {
+	const CALL = { method: "POST", path: "/me/events", body: { subject: "Standup" } };
+	const SHOWN = 'POST /me/events\n{\n  "body": {\n    "subject": "Standup"\n  }\n}';
+	const changes = () =>
+		calls.filter(({ method }) => method !== "GET").map(({ method, path, body }) => [method, path, body]);
+
+	/** The approval of the call an agent is making; fails at once when the call ended without asking. */
+	const askedBefore = (done: Promise<ConversationView>) =>
+		Promise.race([asked(), done.then((view) => assert.fail(`nobody was asked: ${JSON.stringify(view.entries)}`))]);
+
+	it("changes nothing when the person declines", async () => {
+		const done = send(await sessionCalling("write", { call: CALL }));
+		const { request, input } = await askedBefore(done);
+		assert.deepEqual(input, { call: SHOWN });
+		assert.deepEqual(calls, [], "parked until answered");
+		await as(owner, async (ctx) => (await ctx.get(Request, { request })).decline!({}, ctx));
+		assert.match(JSON.stringify(await done), /declined/);
+		assert.deepEqual(calls, []);
+	});
+
+	it("makes the call once when the person allows it", async () => {
+		const done = send(await sessionCalling("write", { call: CALL }));
+		const { request } = await askedBefore(done);
+		assert.deepEqual(calls, [], "parked until answered");
+		await as(owner, async (ctx) => (await ctx.get(Request, { request })).answer!({ answer: { allow: true } }, ctx));
+		await done;
+		assert.deepEqual(changes(), [["POST", "/v1.0/me/events", { subject: "Standup" }]]);
+	});
+});
+
 describe("secretSignInStore", () => {
+	// A sign-in as version 0.3.3 put it in the vault. Never changed: people's sign-ins are stored so.
+	const VAULT_VALUE =
+		'{"email":"ann@example.com","clientId":"client","tenant":"tenant","scopes":["offline_access","Mail.Send"],' +
+		'"accessToken":"access","refreshToken":"refresh","expiresAt":1798761600000}';
+	const VAULT_SIGN_IN = {
+		email: "ann@example.com",
+		clientId: "client",
+		tenant: "tenant",
+		scopes: ["offline_access", "Mail.Send"],
+		accessToken: "access",
+		refreshToken: "refresh",
+		expiresAt: 1798761600000,
+	};
+
+	it("reads a sign-in version 0.3.3 kept", async () => {
+		await t.host.root(async (ctx) => {
+			const value = new TextEncoder().encode(VAULT_VALUE);
+			const token = await (await ctx.get(Secrets, {})).put({ thing: connection, value }, ctx);
+			const app = { email: EMAIL, clientId: "client", tenant: "tenant" };
+			await (await ctx.get(AccountStore, {})).select({ thing: connection, app, token }, ctx);
+		}, context);
+		assert.deepEqual(await secretSignInStore(t.host, connection).read(EMAIL), VAULT_SIGN_IN);
+	});
+
+	it("keeps a sign-in as version 0.3.3 did", async () => {
+		await secretSignInStore(t.host, connection).keep(VAULT_SIGN_IN);
+		const kept = await t.host.root(async (ctx) => {
+			const store = await ctx.get(AccountStore, {});
+			const [row] = (await store.signIns.ofThing.page({ thing: connection }, 10, ctx)).items;
+			const held = { thing: connection, token: row!.token };
+			return withSecret(await ctx.get(Secrets, {}), held, (bytes) => new TextDecoder().decode(bytes), ctx);
+		}, context);
+		assert.equal(kept, VAULT_VALUE);
+	});
+
 	it("keeps, renews and forgets a sign-in in Secrets", async () => {
 		const store = secretSignInStore(t.host, connection);
-		const kept = (await store.read(EMAIL))!;
-		assert.equal(await store.renew({ ...kept, accessToken: "next" }), true);
-		assert.equal((await store.read(EMAIL))?.accessToken, "next");
-		await store.keep({ ...kept, accessToken: "again" });
-		assert.deepEqual([await store.emails(), (await store.read(EMAIL))?.accessToken], [[EMAIL], "again"]);
+		const first = (await store.read(EMAIL))!;
+		const renewed = { ...first, accessToken: "next", refreshToken: "next" };
+		assert.equal(await store.renew(first, renewed), true);
+		assert.deepEqual(await store.read(EMAIL), renewed);
+		assert.equal(await store.renew(first, { ...first, accessToken: "late" }), false, "it is not the one kept");
+		const anew = { ...first, accessToken: "anew", refreshToken: "anew" };
+		await store.keep(anew);
+		await store.remove(EMAIL, renewed);
+		assert.deepEqual(await store.read(EMAIL), anew, "only the one that ended goes");
 		await store.remove(EMAIL);
-		assert.deepEqual(
-			[await store.emails(), await store.read(EMAIL), await store.renew(kept)],
-			[[], undefined, false],
-		);
+		assert.deepEqual([await store.read(EMAIL), await store.renew(anew, first)], [undefined, false]);
+	});
+
+	it("keeps nothing for an account that went or signs in through another app", async () => {
+		const store = secretSignInStore(t.host, connection);
+		const kept = (await store.read(EMAIL))!;
+		await assert.rejects(store.keep({ ...kept, clientId: "other" }), /changed or removed/);
+		assert.deepEqual(await store.read(EMAIL), kept);
+		await assert.rejects(store.keep({ ...kept, email: "leo@example.com" }), /changed or removed/);
+		assert.equal(await store.read("leo@example.com"), undefined);
 	});
 });
 
 /** A session whose model calls send_draft with `args`, then answers "Done.". */
-async function sessionSending(args: object): Promise<SessionId> {
+function sessionSending(args: object): Promise<SessionId> {
+	return sessionCalling("send_draft", args);
+}
+
+/** A session whose model calls the connection's `tool` with `args`, then answers "Done.". */
+async function sessionCalling(tool: "send_draft" | "write", args: object): Promise<SessionId> {
 	const by = { kind: "person", person: owner.person } as const;
 	const home = await t.host.root(async (ctx) => {
 		const things = await ctx.get(Things, {});
@@ -182,7 +260,7 @@ async function sessionSending(args: object): Promise<SessionId> {
 		const input = { folder: ids.folder(folder) };
 		return (await makeWorkspace(things, Project, { workspace: pi, name: "Home", input, by }, ctx)).workspace;
 	}, context);
-	const code = `return await tools.michalvavra__microsoft_365__connection__send_draft(${JSON.stringify({ connection, ...args })});`;
+	const code = `return await tools.michalvavra__microsoft_365__connection__${tool}(${JSON.stringify({ connection, ...args })});`;
 	const provider = await testModelProvider(
 		t,
 		{ workspace: home, by: owner, script: [callAnswer("codemode", { code }), "Done."] },
@@ -231,7 +309,7 @@ function asked() {
 				const [row] = (await inbox.actionablePage({ limit: 10 }, ctx)).rows;
 				if (row !== undefined) {
 					const view = await (await ctx.get(Request, { request: row.request })).read!({}, ctx);
-					// Only `send` requests are raised here, checked against their schema as they were.
+					// A `send` request's input, checked against its schema as it was raised; `write`'s cases compare it whole.
 					return { request: row.request, input: view.input as unknown as SendPreview };
 				}
 				await until(inbox.revision, (now) => now !== revision, within("the approval", ctx));
