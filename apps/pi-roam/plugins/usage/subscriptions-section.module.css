@@ -42,7 +42,7 @@
 	/* It reaches out by its padding, as the limits' rows do. */
 	margin-inline: calc(-1 * var(--semantic-dimension-space-padding-small));
 	padding-inline: var(--semantic-dimension-space-padding-small);
-	border-radius: var(--semantic-dimension-radius-default);
+	border-radius: var(--semantic-dimension-radius-small);
 	color: var(--semantic-color-text-secondary);
 	text-decoration: none;
 }

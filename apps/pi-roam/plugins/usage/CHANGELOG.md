@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.0.2]
+
+### Changed
+
+- Corners are as slight as everywhere in Pi Roam: rows, totals and Manage take those of the message input, and the calendar's days and the colour squares have none.
+
 ## [1.0.1]
 
 ### Fixed

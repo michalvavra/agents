@@ -8,7 +8,7 @@
 	min-block-size: var(--semantic-dimension-size-large);
 	margin-inline: calc(-1 * var(--semantic-dimension-space-padding-small));
 	padding-inline: var(--semantic-dimension-space-padding-small);
-	border-radius: var(--semantic-dimension-radius-default);
+	border-radius: var(--semantic-dimension-radius-small);
 }
 
 .limit:focus-visible {

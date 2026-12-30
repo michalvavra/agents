@@ -33,10 +33,10 @@
 	padding-inline-end: var(--semantic-dimension-space-padding-xx-small);
 }
 
+/* Square: on something this small even the smallest radius looks round. */
 .day {
 	padding: 0;
 	border: 0;
-	border-radius: var(--semantic-dimension-radius-small);
 	background: var(--semantic-color-background-fill-secondary);
 }
 

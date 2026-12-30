@@ -1,7 +1,7 @@
 /* A line of the breakdown table (`usage-breakdown.module.css` has its cells). A table's row takes no corners: its cells
  * carry the fill and, at both ends, its corners. */
 .row {
-	border-radius: var(--semantic-dimension-radius-default);
+	border-radius: var(--semantic-dimension-radius-small);
 }
 
 /* The room of the rule above the line; the fill stays below it. */
@@ -22,8 +22,8 @@
 }
 
 .row > :first-child {
-	border-start-start-radius: var(--semantic-dimension-radius-default);
-	border-end-start-radius: var(--semantic-dimension-radius-default);
+	border-start-start-radius: var(--semantic-dimension-radius-small);
+	border-end-start-radius: var(--semantic-dimension-radius-small);
 }
 
 .row > :first-child::before {
@@ -31,8 +31,8 @@
 }
 
 .row > :last-child {
-	border-start-end-radius: var(--semantic-dimension-radius-default);
-	border-end-end-radius: var(--semantic-dimension-radius-default);
+	border-start-end-radius: var(--semantic-dimension-radius-small);
+	border-end-end-radius: var(--semantic-dimension-radius-small);
 }
 
 .row > :last-child::before {

@@ -13,7 +13,7 @@
 	align-content: start;
 	padding-block: var(--semantic-dimension-space-padding-x-small);
 	padding-inline: var(--semantic-dimension-space-padding-small);
-	border-radius: var(--semantic-dimension-radius-default);
+	border-radius: var(--semantic-dimension-radius-small);
 }
 
 .total:focus-visible {
