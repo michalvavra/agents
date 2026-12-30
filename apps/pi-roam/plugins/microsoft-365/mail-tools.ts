@@ -119,6 +119,7 @@ function draftReplyTool(session: SessionId) {
 /** `send-draft`: only behind `approveMailSends`, which fills in `approval`. */
 function sendDraftTool(session: SessionId) {
 	return defineTool({
+		// Never `replay: "safe"`: Durable would run an interrupted call again, a second time on the one yes.
 		name: "send-draft",
 		description:
 			"Sends a draft. A person sees the mail first, may edit it, and sends or declines it; the call waits until then. " +

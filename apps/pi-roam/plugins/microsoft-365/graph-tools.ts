@@ -59,6 +59,7 @@ function graphReadTool(session: SessionId) {
 /** `write`: Graph's other methods, only behind `approveGraphWrites`. */
 function graphWriteTool(session: SessionId) {
 	return defineTool({
+		// Never `replay: "safe"`: Durable would run an interrupted call again, a second time on the one yes.
 		name: "write",
 		description:
 			`Sends or changes something at Microsoft Graph (POST, PATCH, PUT, DELETE); for mail, use the mail tools. ${PATHS} ` +
