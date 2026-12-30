@@ -9,7 +9,7 @@ export type PromptBlock =
 	| { readonly type: "image"; readonly data: string; readonly mimeType: string };
 
 /** The messages people, models and tools wrote. */
-type SpokenMessage = Extract<Message, { role: "user" | "assistant" | "toolResult" }>;
+export type SpokenMessage = Extract<Message, { role: "user" | "assistant" | "toolResult" }>;
 
 /** An ACP prompt of `text`, then the images of `messages` in order (`[image]` in the text stands for each). */
 export function buildPromptBlocks(text: string, messages: readonly Message[]): PromptBlock[] {

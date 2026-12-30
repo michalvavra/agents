@@ -20,7 +20,7 @@ The CLI manages authentication. The plugin does not read, copy or store your Goo
 
 Pi Roam's tools are served to `agy acp` by an MCP server on the loopback interface, behind a random token. A tool call goes to Pi Roam, which asks for approval and runs it as for any other model.
 
-Each agy process runs in a private temporary folder, not `~/.gemini`. Your agy permission rules, MCP servers, hooks and skills therefore don't apply in Pi Roam sessions. agy's own shell, file-writing and web tools are denied there, and other permission requests are refused, except reading its own data in that folder. The folder is removed when the process ends.
+Each agy process runs in a private temporary folder, not `~/.gemini`. Your agy permission rules, MCP servers, hooks and skills therefore don't apply in Pi Roam sessions. agy's own shell, file-writing and web tools are denied there, and other permission requests are refused. agy has to ask for every file it reads, and gets only the tool results it saved itself: its config, the rest of that folder and other sessions' folders stay closed. The folder is removed when the process ends.
 
 ## Subscriptions
 
@@ -31,7 +31,7 @@ The provider contributes Antigravity's usage to the [Usage](../usage/README.md) 
 - The private folder relies on the login being in the system keychain. Where agy keeps it in a file under `~/.gemini`, sessions will ask for a sign-in.
 - agy adds its own system prompt, about 12,000 tokens. Pi Roam's is sent as part of the first message.
 - agy shortens a tool result over about 10 KB and saves the whole to its private folder, where the model reads on. Long results can take an extra step.
-- Editing earlier messages, compaction, or changing tools starts a new agy process that replays the conversation as text.
+- Editing or discarding earlier messages or answers, compaction, a turn without tools, or changing tools starts a new agy process that replays the conversation as text.
 - Requests count against your Antigravity quota; costs show as 0.
 
 ## Develop

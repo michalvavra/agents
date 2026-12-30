@@ -7,10 +7,11 @@ import os from "node:os";
 import path from "node:path";
 import type { TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
-import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
-import { owner, testServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
+import { BACKGROUND_CONTEXT as context, sessionOf, until } from "@earendil-works/pi-roam/v1";
+import { SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { ids, owner, testServer, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
 import { type AntigravityProviderId, AntigravityProviderKind } from "../contract.ts";
-import { FAKE_AGY } from "./agy-test-run.ts";
+import { eventually, FAKE_AGY } from "./agy-test-run.ts";
 
 const PACKAGE = fileURLToPath(new URL("../../..", import.meta.url));
 
@@ -67,5 +68,26 @@ export async function providerServer(t: TestContext, mode = "") {
 			if (changed === source) throw new Error(`nothing to change in ${file}`);
 			fs.writeFileSync(target, changed);
 		},
+	};
+}
+
+/** A session on `at`'s server that talks to the stand-in, once its models are listed. */
+export async function providerSession({ server, store, maker, provider }: Awaited<ReturnType<typeof providerServer>>) {
+	const at = { workspace: store.pi, thing: provider };
+	const held = await server.host.get(AntigravityProviderKind.contract, at, context);
+	await until(held.cliStatus, ({ checking }) => !checking, within("the first check", context));
+	const by = { kind: "person", person: maker.person } as const;
+	const input = { model: { provider, model: ids.model("solo"), thinking: "off" }, location: null };
+	const made = { kind: SessionWorkspace.name, workspace: store.pi, name: "Turns", input, by };
+	const session = sessionOf(await store.makeWorkspace(made, context));
+	const control = await server.host.get(SessionControl, { session }, context);
+	return {
+		send: (text: string) => control.send({ text, requestId: text, author: { ...by, name: maker.name } }, context),
+		/** The session's answers, once there are `count`. */
+		answers: (count: number): Promise<string[]> =>
+			eventually(async () => {
+				const { answers } = await control.answer({ entries: 50 }, context);
+				return answers.length >= count && answers.map(({ text }) => text);
+			}),
 	};
 }

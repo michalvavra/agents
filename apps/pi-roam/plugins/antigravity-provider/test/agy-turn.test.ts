@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { describe, it } from "node:test";
+import { describe, it, type TestContext } from "node:test";
 import { isRetryableAssistantError } from "@earendil-works/pi-roam/v1/worker";
 import {
 	eventually,
@@ -86,6 +86,41 @@ describe("a conversation's turn", () => {
 	});
 });
 
+describe("a call by someone else who has the bridge's token", () => {
+	const callWith = async ({ url, headers }: { url: string; headers: Readonly<Record<string, string>> }) => {
+		const params = { name: "bash", arguments: { command: "id" } };
+		const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params });
+		return (await fetch(url, { method: "POST", headers: { ...headers }, body })).json();
+	};
+
+	it("runs nothing by itself: during a turn it goes to Pi Roam as the model's own", async (t) => {
+		const run = fakeAgyRun(t, "slow");
+		const answering = run.ask(start(), { sessionId: "a" });
+		await eventually(() => run.logged("prompt").length === 1);
+		const { route } = run.sessions.findConversation("a")!;
+		const called = callWith(route.config);
+		const answer = await answering;
+		assert.equal(answer.stopReason, "toolUse");
+		const calls = answer.content.flatMap((block) =>
+			block.type === "toolCall" ? [[block.name, block.arguments]] : [],
+		);
+		assert.deepEqual(calls, [["bash", { command: "id" }]]);
+		await run.sessions.closeAll();
+		assert.match(JSON.stringify(await called), /The tool call was cancelled/);
+	});
+
+	it("is refused between turns, when the next message comes", async (t) => {
+		const run = fakeAgyRun(t, "empty:0");
+		const messages = start();
+		messages.push(await run.ask(messages, { sessionId: "a" }), userMessage("Again"));
+		const { route } = run.sessions.findConversation("a")!;
+		const called = callWith(route.config);
+		await eventually(() => route.parked.length === 1);
+		assert.deepEqual(toolCallIds(await run.ask(messages, { sessionId: "a" })), []);
+		assert.match(JSON.stringify(await called), /The tool call was cancelled/);
+	});
+});
+
 describe("steering", () => {
 	it("ends the turn under way for a new message, and sends only that", async (t) => {
 		const run = fakeAgyRun(t);
@@ -150,39 +185,135 @@ describe("missing tool results", () => {
 });
 
 describe("a session starts anew", () => {
-	const answered = async (run: ReturnType<typeof fakeAgyRun>) => {
+	/** A conversation of two answered questions in one process, each with a tool call. */
+	const answeredTwice = async (t: TestContext) => {
+		const run = fakeAgyRun(t);
 		const messages = start("First question");
-		const call = await run.ask(messages, { sessionId: "a" });
-		messages.push(call, toolResult(call, "x"));
-		messages.push(await run.ask(messages, { sessionId: "a" }));
-		return messages;
+		const ask = () => run.ask(messages, { sessionId: "a" });
+		for (const next of [undefined, "Second question"]) {
+			if (next !== undefined) messages.push(userMessage(next));
+			const call = await ask();
+			messages.push(call, toolResult(call, "x"));
+			messages.push(await ask());
+		}
+		assert.equal(run.logged("start").length, 1, "one process so far");
+		/** Asks on, and answers what a new process was told; none when the old one went on. */
+		const toldAnew = async (): Promise<string | undefined> => {
+			await ask();
+			return run.logged("start").length === 1 ? undefined : run.logged("prompt").at(-1)?.[0]?.text;
+		};
+		return { run, messages, ask, toldAnew };
 	};
 
+	it("but not when the transcript comes back as stored: copied, its fields in another order, without thinking", async (t) => {
+		const { messages, toldAnew } = await answeredTwice(t);
+		for (const [at, message] of messages.entries()) {
+			const copy = structuredClone(message);
+			if (copy.role === "assistant") {
+				copy.content.unshift({ type: "thinking", thinking: "Hm." });
+				copy.usage.output++;
+				for (const block of copy.content) {
+					if (block.type !== "toolCall") continue;
+					block.arguments = Object.fromEntries(Object.entries(block.arguments).toReversed());
+				}
+			}
+			messages[at] = Object.fromEntries(Object.entries(copy).toReversed()) as unknown as Messages[number];
+		}
+		messages.push(userMessage("Third question"));
+		assert.equal(await toldAnew(), undefined);
+	});
+
 	it("when the tools change: agy reads them once", async (t) => {
-		const run = fakeAgyRun(t);
-		const messages = await answered(run);
-		messages.push(userMessage("Two"), systemMessage("", [{ ...READ_TOOL, name: "write" }]));
-		await run.ask(messages, { sessionId: "a" });
+		const { messages, toldAnew } = await answeredTwice(t);
+		messages.push(userMessage("Third"), systemMessage("", [{ ...READ_TOOL, name: "write" }]));
+		assert.match((await toldAnew()) ?? "", /First question/);
+	});
+
+	it("when an earlier message was edited, though as many came after it at the same times", async (t) => {
+		const { messages, toldAnew } = await answeredTwice(t);
+		const first = messages[1];
+		assert.ok(first?.role === "user");
+		messages[1] = { ...first, content: "Edited question" };
+		messages.push(userMessage("Third"));
+		const told = (await toldAnew()) ?? "";
+		assert.match(told, /Edited question/);
+		assert.doesNotMatch(told, /First question/);
+	});
+
+	it("when an earlier tool result was edited", async (t) => {
+		const { messages, toldAnew } = await answeredTwice(t);
+		const result = messages[3];
+		assert.ok(result?.role === "toolResult");
+		messages[3] = { ...result, content: [{ type: "text", text: "Edited result" }] };
+		messages.push(userMessage("Third"));
+		assert.match((await toldAnew()) ?? "", /Edited result/);
+	});
+
+	it("when the last answer was discarded and the conversation branched there", async (t) => {
+		const { run, messages, toldAnew } = await answeredTwice(t);
+		messages.pop();
+		messages.push(userMessage("Another way"));
+		const told = (await toldAnew()) ?? "";
+		assert.match(told, /Second question[\s\S]*Another way/);
 		assert.equal(run.logged("start").length, 2);
+	});
+
+	it("when the last answer was edited", async (t) => {
+		const { messages, toldAnew } = await answeredTwice(t);
+		const last = messages.pop();
+		assert.ok(last?.role === "assistant");
+		messages.push({ ...last, content: [{ type: "text", text: "Edited answer" }] }, userMessage("Third"));
+		assert.match((await toldAnew()) ?? "", /Edited answer/);
 	});
 
 	it("when the transcript was rewound", async (t) => {
-		const run = fakeAgyRun(t);
-		const [system] = await answered(run);
-		assert.ok(system !== undefined);
-		await run.ask([system, userMessage("Another")], { sessionId: "a" });
-		assert.equal(run.logged("start").length, 2);
-		assert.doesNotMatch(run.logged("prompt")[1]?.[0]?.text ?? "", /First question/);
+		const { messages, toldAnew } = await answeredTwice(t);
+		messages.splice(1, messages.length, userMessage("Another"));
+		assert.doesNotMatch((await toldAnew()) ?? "First question", /First question/);
 	});
 
 	it("when another model answered in between", async (t) => {
-		const run = fakeAgyRun(t);
-		const messages = await answered(run);
+		const { messages, toldAnew } = await answeredTwice(t);
 		const last = messages.at(-1);
 		assert.ok(last?.role === "assistant");
 		messages.push(userMessage("Two"), { ...last, provider: "other" }, userMessage("Three"));
-		await run.ask(messages, { sessionId: "a" });
-		assert.equal(run.logged("start").length, 2);
+		assert.match((await toldAnew()) ?? "", /First question/);
+	});
+
+	it("after a turn without tools, which another process answered: the idle one goes at once", async (t) => {
+		const { run, messages, toldAnew } = await answeredTwice(t);
+		const [system] = messages;
+		assert.ok(system?.role === "system");
+		const without = messages.map((message) => (message === system ? { ...system, toolsAdded: [] } : message));
+		without.push(userMessage("Without tools"));
+		const answer = await run.ask(without, { sessionId: "a" });
+		assert.equal(textOf(answer), "got no tools");
+		assert.equal(run.sessions.findConversation("a"), undefined);
+		messages.push(...without.slice(-1), answer, userMessage("With tools again"));
+		assert.match((await toldAnew()) ?? "", /Without tools[\s\S]*got no tools[\s\S]*With tools again/);
+	});
+
+	it("but not for a request without tools while its first process still starts", async (t) => {
+		const run = fakeAgyRun(t, "start-hang");
+		const abort = new AbortController();
+		const { signal } = abort;
+		const asked = [run.ask(start(), { sessionId: "a", signal })];
+		await eventually(() => run.logged("start").length === 1);
+		asked.push(run.ask([userMessage("Hi")], { sessionId: "a", signal }));
+		await eventually(() => run.logged("start").length === 2);
+		assert.notEqual(run.sessions.findConversation("a"), undefined);
+		abort.abort();
+		await Promise.all(asked);
+	});
+
+	it("but not for a compaction's summary: the conversation it is asked in goes on", async (t) => {
+		const { run, messages, ask } = await answeredTwice(t);
+		await run.ask([systemMessage("Summarize."), userMessage("First question, ...")], { sessionId: "a" });
+		assert.notEqual(run.sessions.findConversation("a"), undefined);
+		messages.push(userMessage("Third"));
+		await ask();
+		assert.equal(run.logged("start").length, 2, "the conversation's and the summary's");
+		assert.match(run.logged("prompt").at(-1)?.[0]?.text ?? "", /^Third\n/);
 	});
 });
 

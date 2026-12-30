@@ -8,6 +8,7 @@ import {
 	type ToolResultMessage,
 	type TranscriptContext,
 } from "@earendil-works/pi-roam/v1/worker";
+import { redactedErrorText } from "../../shared/secret-redaction.ts";
 import type { AcpPromptResult } from "./acp-client.ts";
 import type { AgyConversation } from "./agy-conversation.ts";
 import { BRIDGE_SERVER } from "./agy-home.ts";
@@ -21,7 +22,6 @@ import {
 	type PromptBlock,
 	trailingUserMessages,
 } from "./prompt-text.ts";
-import { redactedErrorText } from "./secret-redaction.ts";
 import type { McpContent, McpToolResult } from "./tool-bridge.ts";
 
 /** Sent with each prompt: agy's own tools look usable to the model until one is refused. */
@@ -103,11 +103,17 @@ async function pauseUnlessAborted(ms: number, signal: AbortSignal | undefined): 
 	signal?.removeEventListener("abort", stop);
 }
 
-/** Gives agy's parked calls to Pi Roam; agy keeps waiting for their results. */
-function parkConversation({ sessions, writer }: AgyTurnRun, conversation: AgyConversation): AgyTurnStep {
-	writer.writeToolCalls(conversation.showParkedCalls());
-	writer.addUsage(conversation.usage);
+/** Keeps agy for the next stream call, once this one's answer is written. */
+function keepConversation({ sessions, context, writer }: AgyTurnRun, conversation: AgyConversation): void {
+	conversation.noteAnswered(context, writer.message);
 	sessions.keepWaiting(conversation);
+}
+
+/** Gives agy's parked calls to Pi Roam; agy keeps waiting for their results. */
+function parkConversation(run: AgyTurnRun, conversation: AgyConversation): AgyTurnStep {
+	run.writer.writeToolCalls(conversation.showParkedCalls());
+	run.writer.addUsage(conversation.usage);
+	keepConversation(run, conversation);
 	return PARKED;
 }
 
@@ -117,13 +123,13 @@ function parkConversation({ sessions, writer }: AgyTurnRun, conversation: AgyCon
  * message after the results steers: the turn under way ends for it.
  */
 export async function resumeParkedCalls(run: AgyTurnRun): Promise<AgyTurnStep> {
-	const { sessions, sessionId, model, context } = run;
+	const { sessions, sessionId, context } = run;
 	const conversation = sessions.findConversation(sessionId);
 	if (conversation === undefined) return CONTINUE;
 	conversation.stopWaiting();
 	const { route } = conversation;
 	const waiting = route.parked;
-	if (!conversation.follows(context, model) || (waiting.length > 0 && conversation.current?.settled !== false)) {
+	if (!conversation.follows(context) || (waiting.length > 0 && conversation.current?.settled !== false)) {
 		await sessions.closeSession(conversation);
 		return CONTINUE;
 	}
@@ -157,7 +163,7 @@ export async function ensureSession(run: AgyTurnRun): Promise<AgyConversation> {
 	const tools = getCurrentTools(context.messages);
 	const live = sessions.findConversation(sessionId);
 	const midTurn = live?.current?.settled === false;
-	if (live !== undefined && (midTurn || (live.follows(context, model) && live.hasTools(tools)))) {
+	if (live !== undefined && (midTurn || (live.follows(context) && live.hasTools(tools)))) {
 		live.route.tools = tools;
 		return live;
 	}
@@ -290,7 +296,7 @@ async function runAgyPrompt(run: AgyTurnRun): Promise<AgyTurnStep> {
 		case "startupError":
 		case "finished": {
 			const step = await settleTurn(run, conversation, wait);
-			if (step.kind === "done") run.sessions.keepWaiting(conversation);
+			if (step.kind === "done") keepConversation(run, conversation);
 			return step;
 		}
 		default:

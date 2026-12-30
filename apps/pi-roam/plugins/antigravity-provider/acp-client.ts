@@ -3,6 +3,7 @@
 
 import type { ChildProcess } from "node:child_process";
 import { killCliProcessTree, spawnCliProcess } from "../../shared/cli-process.ts";
+import { appendForRedaction, redactedEnd, redactSecrets } from "../../shared/secret-redaction.ts";
 import { type AcpPromptUsage, type AcpUpdate, fieldsOf, readAcpUpdate, readPromptUsage } from "./acp-updates.ts";
 import { type AgyEnvironment, agyEnvironment } from "./agy-cli.ts";
 import type { AgyHome } from "./agy-home.ts";
@@ -10,13 +11,11 @@ import { type AcpPermissionAnswer, refuseAgyPermission } from "./agy-permissions
 import { JsonRpcSession } from "./json-rpc.ts";
 import { TRANSPORT_CLOSED } from "./own.ts";
 import type { PromptBlock } from "./prompt-text.ts";
-import { redactSecrets } from "./secret-redaction.ts";
 
 /** Who agy is told it talks to. */
 const CLIENT_INFO = { name: "pi-roam", version: "0.1.0" };
 
-/** How much of the end of stderr is kept, to say why agy exited. */
-const STDERR_TAIL_LENGTH = 8_192;
+/** How much of the end of stderr says why agy exited. */
 const EXIT_REASON_LENGTH = 300;
 const REQUEST_TIMEOUT_MS = 20_000;
 const CLOSE_SESSION_TIMEOUT_MS = 5_000;
@@ -102,7 +101,7 @@ export class AcpClient {
 		child.stdin?.on("error", (error) => this.#fail(`ACP stdin error: ${error.message}`));
 		child.stdout?.setEncoding("utf8").on("data", (chunk: string) => this.#rpc.feed(chunk));
 		child.stderr?.setEncoding("utf8").on("data", (chunk: string) => {
-			this.#stderrTail = (this.#stderrTail + chunk).slice(-STDERR_TAIL_LENGTH);
+			this.#stderrTail = appendForRedaction(this.#stderrTail, chunk);
 		});
 		child.on("error", (error) => {
 			this.#fail(`ACP error: ${error.message}`);
@@ -110,7 +109,7 @@ export class AcpClient {
 			if (child.pid === undefined) this.#exit.resolve();
 		});
 		child.on("close", (code, signal) => {
-			const tail = redactSecrets(this.#stderrTail.trim()).slice(-EXIT_REASON_LENGTH);
+			const tail = redactedEnd(this.#stderrTail.trim(), EXIT_REASON_LENGTH);
 			this.#fail(`ACP exited (code=${code}, signal=${signal})${tail === "" ? "" : `: ${tail}`}`);
 			this.#exit.resolve();
 		});

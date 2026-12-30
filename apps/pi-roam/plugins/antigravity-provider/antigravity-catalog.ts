@@ -66,8 +66,11 @@ export type CatalogState = {
 	readonly refreshedAt: ModelsRefreshedAt;
 };
 
+/** Never `none`: a refresh also finds a new install or login, and `none` would hide Refresh models from Settings. */
+const NEVER_REFRESHED: ModelsRefreshedAt = { kind: "never" };
+
 /** The state before the first check. Never changed. */
-export const UNCHECKED_CATALOG: CatalogState = { check: undefined, models: [], refreshedAt: { kind: "none" } };
+export const UNCHECKED_CATALOG: CatalogState = { check: undefined, models: [], refreshedAt: NEVER_REFRESHED };
 
 /** The state after `check`, given the one before. */
 export function nextCatalogState(before: CatalogState, check: AgyCheck): CatalogState {
@@ -76,13 +79,9 @@ export function nextCatalogState(before: CatalogState, check: AgyCheck): Catalog
 			return { check, models: check.models, refreshedAt: { kind: "refreshed", at: epochNow() } };
 		case "missing":
 		case "loggedOut":
-			return { check, models: [], refreshedAt: { kind: "none" } };
+			return { check, models: [], refreshedAt: NEVER_REFRESHED };
 		case "failed":
-			return {
-				check,
-				models: before.models,
-				refreshedAt: before.models.length > 0 ? before.refreshedAt : { kind: "never" },
-			};
+			return { ...before, check };
 	}
 }
 
@@ -92,7 +91,7 @@ export function savedCatalogState(command: string, { models, refreshedAt }: Save
 }
 
 /** The state as Settings shows the CLI. */
-export function cliStatusOf({ check }: CatalogState): AntigravityCliStatus {
+export function cliStatusOf({ check, models }: CatalogState): AntigravityCliStatus {
 	if (check === undefined) return { checking: true, available: false, loggedIn: false };
 	if (check.kind === "missing") return { checking: false, available: false, loggedIn: false };
 	const { command: path, version } = check;
@@ -101,7 +100,13 @@ export function cliStatusOf({ check }: CatalogState): AntigravityCliStatus {
 		case "loggedOut":
 			return definedFields({ ...installed, loggedIn: false });
 		case "failed":
-			return definedFields({ ...installed, loggedIn: true, account: check.account, detail: check.detail });
+			// A failure says nothing of the login: only an account or models agy gave do. `detail` tells it from a logout.
+			return definedFields({
+				...installed,
+				loggedIn: check.account !== undefined || models.length > 0,
+				account: check.account,
+				detail: check.detail,
+			});
 		case "listed":
 			return definedFields({ ...installed, loggedIn: true, account: check.account, plan: check.plan });
 	}
@@ -179,7 +184,7 @@ export class CatalogChecks {
 			ended.throwIfAborted();
 			this.#state.set(nextCatalogState(this.#state.value, check));
 			this.#schedule.dueIn(check.kind === "listed" ? CATALOG_REFRESH_MS : CATALOG_RETRY_MS);
-			await this.#save(this.#state.value);
+			await this.#save(check);
 			return check.kind === "failed" ? { kind: "failed", reason: check.detail } : { kind: "done" };
 		} catch (error) {
 			if (!ended.aborted) throw error;
@@ -189,13 +194,14 @@ export class CatalogChecks {
 		}
 	}
 
-	/** Saves the models shown for the next start; none shown, none saved. A failure costs only that start its models. */
-	async #save({ models, refreshedAt }: CatalogState): Promise<void> {
+	/** Saves listed models for the next start, and forgets them with the CLI or its login; a failure says nothing of them. */
+	async #save(check: AgyCheck): Promise<void> {
+		const { refreshedAt } = this.#state.value;
 		try {
-			if (refreshedAt.kind === "refreshed") {
-				const list = models.map((model) => ({ ...model, levels: [...model.levels] }));
-				await this.#saved.write({ models: list, refreshedAt: refreshedAt.at });
-			} else if (refreshedAt.kind === "none") await this.#saved.remove();
+			if (check.kind === "missing" || check.kind === "loggedOut") await this.#saved.remove();
+			if (check.kind !== "listed" || refreshedAt.kind !== "refreshed") return;
+			const models = check.models.map((model) => ({ ...model, levels: [...model.levels] }));
+			await this.#saved.write({ models, refreshedAt: refreshedAt.at });
 		} catch (error) {
 			reportError("michalvavra.antigravity-provider: the models were not saved", error, BACKGROUND_CONTEXT);
 		}

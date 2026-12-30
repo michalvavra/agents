@@ -36,13 +36,18 @@ export function caseFolder(t: TestContext): string {
 	return folder;
 }
 
-/** The first answer of `probe` that isn't `undefined` or false: for what another process does. No limit but the case's. */
-export async function eventually<T>(probe: () => T | undefined | false): Promise<T> {
-	for (;;) {
-		const found = probe();
+/** Far longer than any wait here takes. Without an end, one that never comes would keep the process running for good. */
+const WAIT_LIMIT_MS = 60_000;
+
+/** The first answer of `probe` that isn't `undefined` or false: for what another process does. */
+export async function eventually<T>(probe: () => T | undefined | false | Promise<T | undefined | false>): Promise<T> {
+	const end = Date.now() + WAIT_LIMIT_MS;
+	while (Date.now() < end) {
+		const found = await probe();
 		if (found !== undefined && found !== false) return found;
 		await new Promise((resolve) => setTimeout(resolve, 5));
 	}
+	throw new Error(`It never came: ${probe}`);
 }
 
 /** Transcript messages with times of their own, in order. */

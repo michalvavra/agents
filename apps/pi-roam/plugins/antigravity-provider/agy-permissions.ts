@@ -1,6 +1,8 @@
 // What agy may do when it asks (`session/request_permission`). It fails closed: only Pi Roam's own tools, for which Pi
-// Roam asks approval itself, and reads inside agy's private data folder are allowed; everything else is refused.
+// Roam asks approval itself, and reads of the tool results agy saved are allowed; everything else is refused. agy asks for
+// every read, because its settings say so (agy-home.ts).
 
+import fs from "node:fs";
 import path from "node:path";
 import { fieldsOf } from "./acp-updates.ts";
 import { type AgyHome, BRIDGE_SERVER } from "./agy-home.ts";
@@ -42,18 +44,30 @@ function callsPiRoam(name: unknown, args: Readonly<Record<string, unknown>>): bo
 	return typeof name === "string" && name.startsWith(`mcp_${BRIDGE_SERVER}_`);
 }
 
-/** Whether a call reads agy's own data: agy saves a long tool result there, for the model to read on. */
-function readsOwnData(name: unknown, args: Readonly<Record<string, unknown>>, home: AgyHome): boolean {
-	if (name !== "read_file" || typeof args.Path !== "string") return false;
-	const inside = path.relative(home.data, path.resolve(home.workspace, args.Path));
-	return inside !== "" && !inside.startsWith("..") && !path.isAbsolute(inside);
+/** Where agy saves a long tool result, below its data folder: `antigravity-cli/brain/<session>/.system_generated/steps`. */
+const SAVED_RESULT = /^antigravity-cli\/brain\/[^/]+\/\.system_generated\/steps\/./;
+
+/**
+ * Whether a call reads a tool result agy saved, for the model to read on. Nothing else of agy's folder: its config holds
+ * the tool bridge's token. The file system says where the path leads, links followed and names spelled as on the disk:
+ * where case doesn't matter, `CONFIG` is the config too.
+ */
+function readsSavedResult(name: unknown, args: Readonly<Record<string, unknown>>, home: AgyHome): boolean {
+	if (name !== "read_file" || typeof args.Path !== "string" || !path.isAbsolute(args.Path)) return false;
+	try {
+		const inside = path.relative(fs.realpathSync.native(home.data), fs.realpathSync.native(args.Path));
+		return SAVED_RESULT.test(inside.split(path.sep).join("/"));
+	} catch {
+		// Nothing is there to read.
+		return false;
+	}
 }
 
 /** Decides a permission request of the agy that runs in `home`. */
 export function decideAgyPermission(params: unknown, home: AgyHome): AgyPermissionDecision {
 	const call = fieldsOf(fieldsOf(params).toolCall);
 	const args = fieldsOf(call.args ?? call.rawInput);
-	if (callsPiRoam(call.name, args) || readsOwnData(call.name, args, home)) {
+	if (callsPiRoam(call.name, args) || readsSavedResult(call.name, args, home)) {
 		// Only for this once: an "always" would let later calls pass unseen.
 		const answer = selectOption(params, (kind) => kind === "allow_once");
 		if (answer !== undefined) return { kind: "allowed", answer };

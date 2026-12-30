@@ -1,25 +1,53 @@
 // The agy session of one Pi Roam conversation. It lives on between stream calls, so it knows what it was told of the
 // transcript, which of its tool calls Pi Roam was shown, and when it has waited too long.
 
+import { createHash } from "node:crypto";
 import {
-	type Api,
+	type AssistantMessage,
 	getCurrentSystemPrompt,
-	type Model,
+	type Message,
 	type Tool,
 	type TranscriptContext,
 } from "@earendil-works/pi-roam/v1/worker";
 import { type AgyModelRequest, AgySession } from "./agy-session.ts";
+import type { SpokenMessage } from "./prompt-text.ts";
 import type { ParkedCall, ToolRoute } from "./tool-bridge.ts";
 
 /** What a tool call of a prompt that a newer message replaced is answered with. */
 const SUPERSEDED_CALL = "The turn was superseded by a new message.";
 
-/** What the live session was last sent of the transcript. */
+/** What the live session knows of the transcript. */
 type ToldTranscript = {
-	readonly messageCount: number;
-	readonly lastTimestamp: number | undefined;
+	/** What was said, by all but the system: a digest of each message, agy's own last answer included. */
+	readonly said: readonly string[];
 	readonly systemPrompt: string;
 };
+
+/** `value` with its fields in one order at every depth: a stored tool call may come back with another. */
+function withSortedFields(_key: string, value: unknown): unknown {
+	if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
+	return Object.fromEntries(Object.entries(value).toSorted(([left], [right]) => (left < right ? -1 : 1)));
+}
+
+/** A digest of what `message` says: no times, usage or thinking, which a stored answer may keep otherwise. */
+function saidDigest(message: SpokenMessage): string {
+	const content =
+		typeof message.content === "string" ? [{ type: "text" as const, text: message.content }] : message.content;
+	const items = content.flatMap((item): unknown[] => {
+		if (item.type === "text") return [item.text];
+		if (item.type === "image") return [[item.mimeType, item.data]];
+		return item.type === "toolCall" ? [[item.id, item.name, item.arguments]] : [];
+	});
+	const about = message.role === "toolResult" ? [message.toolCallId, message.isError] : [];
+	return createHash("sha256")
+		.update(JSON.stringify([message.role, about, items], withSortedFields))
+		.digest("hex");
+}
+
+/** The messages of all but the system. The system's are compared by what they come to: the prompt and the tools now. */
+function spokenMessages(messages: readonly Message[]): SpokenMessage[] {
+	return messages.filter((message) => message.role !== "system");
+}
 
 /** What tells one set of tools from another. */
 function toolSetKey(tools: readonly Tool[]): string {
@@ -57,28 +85,28 @@ export class AgyConversation extends AgySession {
 
 	/** Notes that agy now has the transcript as it is in `context`. */
 	noteTold({ messages }: TranscriptContext): void {
-		this.#told = {
-			messageCount: messages.length,
-			lastTimestamp: messages.at(-1)?.timestamp,
-			systemPrompt: getCurrentSystemPrompt(messages),
-		};
+		this.#told = { said: spokenMessages(messages).map(saidDigest), systemPrompt: getCurrentSystemPrompt(messages) };
+	}
+
+	/** Notes that agy answered `context` with `answer`. The system prompt stays the one it was told with the prompt. */
+	noteAnswered({ messages }: TranscriptContext, answer: AssistantMessage): void {
+		if (this.#told === undefined) throw new Error("agy answered before it was asked.");
+		this.#told = { ...this.#told, said: [...spokenMessages(messages), answer].map(saidDigest) };
 	}
 
 	/**
-	 * Whether `context` only goes on from what agy was told: not rewound or compacted, and with no answer of another
-	 * model since, which agy never saw.
+	 * Whether `context` only goes on from what agy knows: every message is still there as agy has it, its own answers too,
+	 * and nobody else answered since.
 	 */
-	follows({ messages }: TranscriptContext, model: Model<Api>): boolean {
-		const told = this.#told;
-		if (told === undefined) return true;
-		if (messages.length < told.messageCount) return false;
-		if (messages[told.messageCount - 1]?.timestamp !== told.lastTimestamp) return false;
-		return messages
-			.slice(told.messageCount)
-			.every(
-				(message) =>
-					message.role !== "assistant" || (message.api === model.api && message.provider === model.provider),
-			);
+	follows({ messages }: TranscriptContext): boolean {
+		const said = this.#told?.said ?? [];
+		const spoken = spokenMessages(messages);
+		const news = spoken.slice(said.length);
+		return (
+			spoken.length >= said.length &&
+			said.every((digest, index) => digest === saidDigest(spoken[index]!)) &&
+			news.every(({ role }) => role !== "assistant")
+		);
 	}
 
 	/** The parked calls, from now on known to Pi Roam. */

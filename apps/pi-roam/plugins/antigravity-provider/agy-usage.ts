@@ -2,12 +2,12 @@
 // when it resets), with the account and its plan. agy counts what is left; the overview shows what is used.
 
 import type { EpochMs } from "@earendil-works/pi-roam/v1";
+import { redactedStart, redactSecrets } from "../../shared/secret-redaction.ts";
 import type { SubscriptionReading, UsageWindow } from "../usage/contract.ts";
 import { fieldsOf } from "./acp-updates.ts";
 import { readAgyAccount, readAgyPlan } from "./agy-account.ts";
 import { type AgyEnvironment, requireAgyCommand, runAgyCommand } from "./agy-cli.ts";
 import { definedFields } from "./defined-fields.ts";
-import { redactSecrets } from "./secret-redaction.ts";
 
 const USAGE_TIMEOUT_MS = 20_000;
 const ERROR_LENGTH = 300;
@@ -72,7 +72,7 @@ export async function readAgyUsage(env: AgyEnvironment, signal?: AbortSignal): P
 	const usage = await runAgyCommand(command, ["usage", "--json"], { env, timeoutMs: USAGE_TIMEOUT_MS, signal });
 	if (usage.timedOut) throw new Error("`agy usage` timed out.");
 	if (usage.code !== 0 && !usage.stdout.includes("{")) {
-		const output = redactSecrets(`${usage.stderr}\n${usage.stdout}`.trim()).slice(0, ERROR_LENGTH);
+		const output = redactedStart(`${usage.stderr}\n${usage.stdout}`.trim(), ERROR_LENGTH);
 		throw new Error(output === "" ? "`agy usage` failed." : output);
 	}
 	const windows = parseAgyUsage(usage.stdout);

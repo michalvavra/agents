@@ -26,8 +26,22 @@ describe("the catalog's state", () => {
 		assert.equal(listed.refreshedAt.kind, "refreshed");
 		assert.deepEqual(nextCatalogState(listed, FAILED), { ...listed, check: FAILED });
 		for (const check of [{ ...known, kind: "loggedOut" }, { kind: "missing" }] satisfies AgyCheck[]) {
-			assert.deepEqual(nextCatalogState(listed, check), { check, models: [], refreshedAt: { kind: "none" } });
+			assert.deepEqual(nextCatalogState(listed, check), { check, models: [], refreshedAt: { kind: "never" } });
 		}
+	});
+
+	it("offers a refresh before any models: it is how a new install or login is found", () => {
+		const states = [UNCHECKED_CATALOG, nextCatalogState(UNCHECKED_CATALOG, { kind: "missing" })];
+		// The refresh row hides itself, and its button, for `none`.
+		for (const { refreshedAt } of states) assert.deepEqual(refreshedAt, { kind: "never" });
+	});
+
+	it("claims a login after a failure only when agy named an account or gave models", () => {
+		const nameless: AgyCheck = { ...known, kind: "failed", detail: "network down" };
+		assert.equal(cliStatusOf(nextCatalogState(UNCHECKED_CATALOG, nameless)).loggedIn, false);
+		assert.equal(cliStatusOf(nextCatalogState(UNCHECKED_CATALOG, FAILED)).loggedIn, true);
+		const listed = nextCatalogState(UNCHECKED_CATALOG, LISTED);
+		assert.equal(cliStatusOf(nextCatalogState(listed, nameless)).loggedIn, true);
 	});
 
 	it("says it was never refreshed, and that it can't list, while only failures came", () => {
@@ -117,7 +131,7 @@ describe("the catalog's checks", () => {
 			asked[at]!.resolve(check);
 			await running;
 		}
-		assert.deepEqual(saves, [models, models, "removed"]);
+		assert.deepEqual(saves, [models, "removed"]);
 	});
 
 	it("stop at the object's end, which waits for them, and show nothing of what was under way", async () => {

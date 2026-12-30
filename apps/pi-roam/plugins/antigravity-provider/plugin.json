@@ -1,7 +1,7 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
 	"name": "michalvavra.antigravity-provider",
-	"version": "0.2.5",
+	"version": "0.2.6",
 	"icon": "key",
 	"title": "Antigravity",
 	"description": "Use a Google Antigravity subscription in Pi Roam through the official Antigravity CLI. Pi Roam keeps conversation history, approvals and tool execution; Antigravity only talks to the model."

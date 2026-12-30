@@ -75,6 +75,11 @@ export class AnswerWriter {
 		};
 	}
 
+	/** The answer as written so far. */
+	get message(): AssistantMessage {
+		return this.#message;
+	}
+
 	/** Whether there is anything but thinking. */
 	get answered(): boolean {
 		return this.#message.content.some(

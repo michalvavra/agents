@@ -72,7 +72,7 @@ function serveAcp() {
 				jsonrpc: "2.0",
 				id: file,
 				method: "tools/call",
-				params: { name: "read", arguments: { path: file } },
+				params: { name: "read", arguments: { path: file, limit: 10 } },
 			}),
 		});
 		const { result } = await response.json();

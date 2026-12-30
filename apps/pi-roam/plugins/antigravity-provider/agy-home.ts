@@ -30,6 +30,9 @@ export type AgyHome = {
 /** What agy refuses by itself, so the model goes on; a permission request Pi Roam refuses can end agy's turn. */
 const DENIED_NATIVE_TOOLS = ["command(*)", "write_file(*)", "read_url(*)", "execute_url(*)"];
 
+/** What agy asks for each time. Unasked it reads the whole temporary folder, with the other sessions' private folders. */
+const ASKED_NATIVE_TOOLS = ["read_file(*)"];
+
 /** Writes a config file only its owner can read: the MCP config holds the bridge's token. */
 function writePrivateJson(file: string, value: unknown): void {
 	fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -56,7 +59,7 @@ export function makeAgyHome(bridge?: AgyBridgeConfig): AgyHome {
 	fs.mkdirSync(workspace);
 	writePrivateJson(path.join(data, "antigravity-cli", "settings.json"), {
 		allowNonWorkspaceAccess: false,
-		permissions: { deny: DENIED_NATIVE_TOOLS },
+		permissions: { deny: DENIED_NATIVE_TOOLS, ask: ASKED_NATIVE_TOOLS },
 	});
 	writePrivateJson(path.join(data, "config", "mcp_config.json"), {
 		mcpServers: bridge === undefined ? {} : { [BRIDGE_SERVER]: bridgeConfigEntry(bridge) },

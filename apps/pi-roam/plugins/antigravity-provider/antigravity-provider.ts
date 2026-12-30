@@ -19,9 +19,10 @@ const PromptCacheValue = antigravityProviderPlugin.thingValue(AntigravityProvide
 });
 
 /** Refuses a request while agy can't answer one, saying what to do about it. */
-function requireReadyCli({ checking, available, loggedIn }: AntigravityCliStatus): void {
+function requireReadyCli({ checking, available, loggedIn, detail }: AntigravityCliStatus): void {
 	if (available && loggedIn) return;
-	const why = checking ? "checking" : available ? "signInAgain" : "installInstructions";
+	const login = detail === undefined ? "signInAgain" : "catalogFailed";
+	const why = checking ? "checking" : available ? login : "installInstructions";
 	throw invalid("args", "michalvavra.antigravity-provider: Antigravity is not ready", {
 		message: messages.message(why),
 	});

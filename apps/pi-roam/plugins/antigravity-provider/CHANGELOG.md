@@ -1,3 +1,15 @@
+## [0.2.6]
+
+### Security
+
+- The model can read only the long tool results agy saved for it. Before, it could read other files without anyone being asked: agy's config with the key to Pi Roam's tools, and other sessions' folders. Tools called with that key still went through Pi Roam like the model's own.
+
+### Fixed
+
+- After an earlier message or answer was edited or discarded, or a turn ran without tools, agy gets the conversation as it is now. Before, it could answer from the old one.
+- Settings offer Refresh models before the CLI is installed or logged in, as their text says.
+- Settings no longer say "Logged in" when a check failed before it could tell. They say that the sign-in can't be read, and why.
+
 ## [0.2.5]
 
 ### Fixed

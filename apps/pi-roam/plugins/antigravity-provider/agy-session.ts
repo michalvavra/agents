@@ -14,7 +14,7 @@ import { TurnUsage } from "./turn-usage.ts";
 /** The model a request asks for, and how: what a session is started with. */
 export type AgyModelRequest = {
 	readonly model: Model<Api>;
-	readonly options: Pick<SimpleStreamOptions, "env" | "reasoning" | "signal">;
+	readonly options: Pick<SimpleStreamOptions, "env" | "reasoning" | "sessionId" | "signal">;
 };
 
 /** agy's work on one prompt. It can outlast the stream call that sent it, while Pi Roam runs a tool. */

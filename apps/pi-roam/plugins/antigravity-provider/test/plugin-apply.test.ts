@@ -5,12 +5,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { BACKGROUND_CONTEXT as context, sessionOf, until } from "@earendil-works/pi-roam/v1";
-import { type ControlAnswer, SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import { ids, within } from "@earendil-works/pi-roam/v1/testing";
-import { AntigravityProviderKind } from "../contract.ts";
+import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { caseFolder, eventually } from "./agy-test-run.ts";
-import { providerServer, setCaseEnv } from "./provider-server.ts";
+import { providerServer, providerSession, setCaseEnv } from "./provider-server.ts";
 
 /** Longer than Pi waits before it asks again (2 seconds). */
 const SLOW_START_MS = 3_000;
@@ -20,25 +17,9 @@ describe("an apply during a turn", () => {
 		const folder = caseFolder(t);
 		const [log, release] = [path.join(folder, "log"), path.join(folder, "release")];
 		setCaseEnv(t, { FAKE_AGY_LOG: log, FAKE_AGY_RELEASE: release });
-		const { server, store, maker, provider, edit } = await providerServer(t, "slow");
-		const at = { workspace: store.pi, thing: provider };
-		const held = await server.host.get(AntigravityProviderKind.contract, at, context);
-		await until(held.cliStatus, ({ checking }) => !checking, within("the first check", context));
-
-		const by = { kind: "person", person: maker.person } as const;
-		const input = { model: { provider, model: ids.model("solo"), thinking: "off" }, location: null };
-		const made = { kind: SessionWorkspace.name, workspace: store.pi, name: "Turns", input, by };
-		const session = sessionOf(await store.makeWorkspace(made, context));
-		const control = await server.host.get(SessionControl, { session }, context);
-		const send = (text: string) =>
-			control.send({ text, requestId: text, author: { ...by, name: maker.name } }, context);
-		const answers = async (count: number): Promise<string[]> => {
-			for (;;) {
-				const now: ControlAnswer = await control.answer({ entries: 50 }, context);
-				if (now.answers.length >= count) return now.answers.map(({ text }) => text);
-				await new Promise((resolve) => setTimeout(resolve, 20));
-			}
-		};
+		const at = await providerServer(t, "slow");
+		const { server, edit } = at;
+		const { send, answers } = await providerSession(at);
 		const prompts = () => fs.readFileSync(log, "utf8").match(/^\{"prompt"/gm)?.length ?? 0;
 
 		await send("One");

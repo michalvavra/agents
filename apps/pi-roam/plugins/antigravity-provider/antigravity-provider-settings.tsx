@@ -11,6 +11,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { ModelsRefreshedRow, ModelsRow } from "@earendil-works/pi-roam/v1/web/providers";
 import styles from "./antigravity-provider-settings.module.css";
+import { cliStatusTexts } from "./cli-status-texts.ts";
 import type { AntigravityProviderKind } from "./contract.ts";
 import { messages } from "./messages.ts";
 
@@ -26,11 +27,10 @@ export function AntigravityProviderStatus({
 }: ThingSettingsProps<typeof AntigravityProviderKind, typeof ANTIGRAVITY_STATUS_READ>) {
 	const { t } = useMessages(messages);
 	const { info, cliStatus } = held.data;
-	const signedIn = info.status === "signedIn";
 	return (
 		<Text data-antigravity-provider-status={info.status}>
-			{cliStatus.checking ? null : <span className={styles.dot} data-ok={signedIn ? "" : undefined} />}
-			{t(cliStatus.checking ? "checking" : signedIn ? "signedIn" : "signedOut")}
+			{cliStatus.checking ? null : <span className={styles.dot} data-ok={cliStatus.loggedIn ? "" : undefined} />}
+			{t(cliStatusTexts(cliStatus).line)}
 		</Text>
 	);
 }
@@ -42,11 +42,11 @@ export function AntigravityProviderSettings({
 }: ThingSettingsProps<typeof AntigravityProviderKind, typeof ANTIGRAVITY_SETTINGS_READ>) {
 	const { t } = useMessages(messages);
 	const { info, cliStatus, models, modelsRefreshedAt } = held.data;
-	const { checking, available, loggedIn, version, path, account, plan, detail } = cliStatus;
+	const { checking, available, version, path, account, plan, detail } = cliStatus;
 	const refresh = readOnly ? undefined : held.can.manage?.refreshModels;
 	const refreshing = useAction(held.can.manage);
 	const cli = checking ? t("checking") : !available ? t("notInstalled") : version ? `v${version}` : t("installed");
-	const todo = available ? t("loginInstructions") : t("installInstructions");
+	const { login, todo } = cliStatusTexts(cliStatus);
 	return (
 		<Stack align="stretch" gap="small">
 			<RowList data={{ "data-antigravity-provider-settings": "" }}>
@@ -66,13 +66,11 @@ export function AntigravityProviderSettings({
 			<RowList data={{ "data-antigravity-provider-cli": "" }}>
 				<ValueRow label={t("cli")} value={cli} />
 				{path ? <ValueRow label={t("path")} value={path} /> : null}
-				{available ? (
-					<ValueRow label={t("account")} value={loggedIn ? (account ?? t("loggedIn")) : t("loggedOut")} />
-				) : null}
+				{available ? <ValueRow label={t("account")} value={account ?? t(login)} /> : null}
 				{plan ? <ValueRow label={t("plan")} value={plan} /> : null}
 			</RowList>
 			{detail ? <Text data-antigravity-provider-detail>{detail}</Text> : null}
-			{!checking && !loggedIn ? <Text>{todo}</Text> : null}
+			{todo ? <Text>{t(todo)}</Text> : null}
 			<ErrorLine text={refreshing.error} />
 		</Stack>
 	);

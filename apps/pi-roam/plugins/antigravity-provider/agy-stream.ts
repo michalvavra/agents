@@ -11,13 +11,13 @@ import {
 	type StreamFunction,
 	type TranscriptContext,
 } from "@earendil-works/pi-roam/v1/worker";
+import { redactedErrorText } from "../../shared/secret-redaction.ts";
 import type { AgyModelRequest } from "./agy-session.ts";
 import type { AgySessions } from "./agy-sessions.ts";
 import { runAgyTurn } from "./agy-turn.ts";
 import { type AnswerEnd, AnswerWriter, answerEndOf } from "./answer-writer.ts";
 import { ANTIGRAVITY_API_ID, ANTIGRAVITY_PROVIDER_ID, ANTIGRAVITY_PROVIDER_NAME } from "./own.ts";
 import { buildPromptBlocks, buildTranscriptText } from "./prompt-text.ts";
-import { redactedErrorText } from "./secret-redaction.ts";
 
 /** Streams with Pi Roam's options. */
 export type AgyStreamFunction = StreamFunction<Api, SimpleStreamOptions>;
@@ -47,7 +47,11 @@ async function answerInConversation(request: StreamRequest, sessionId: string): 
 
 /** Answers the transcript as one prompt to a process of its own: no tools, no retries. */
 async function answerOnce({ sessions, context, writer, model, options }: StreamRequest): Promise<AnswerEnd> {
-	const { signal } = options;
+	const { sessionId, signal } = options;
+	const live = sessionId === undefined ? undefined : sessions.findConversation(sessionId);
+	// A turn of that conversation, which its process would know nothing of (one still starting is told all of it). A compaction is none: it may even be made
+	// while the conversation goes on, and asks about it in a transcript of its own.
+	if (live?.toldSystemPrompt !== undefined && live.follows(context)) void sessions.closeSession(live);
 	const prompt = buildTranscriptText(context);
 	const session = await sessions.openOneShot({ model, options });
 	const stop = () => void sessions.closeSession(session);

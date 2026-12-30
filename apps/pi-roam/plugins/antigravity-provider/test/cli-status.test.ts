@@ -19,7 +19,7 @@ describe("an open Settings page's CLI status", () => {
 		["ready", "", { ...KNOWN, loggedIn: true, account: "ann@example.com", plan: "Google AI Pro" }],
 		["ready without a version, an account or a plan", "nameless", { ...INSTALLED, loggedIn: true }],
 		["failed", "broken", { ...KNOWN, loggedIn: true, account: "ann@example.com", detail: "network down" }],
-		["failed without an account", "nameless-broken", { ...INSTALLED, loggedIn: true, detail: "network down" }],
+		["failed without an account", "nameless-broken", { ...INSTALLED, loggedIn: false, detail: "network down" }],
 		["logged out", "logged-out", { ...KNOWN, loggedIn: false }],
 	] as const) {
 		it(`goes from checking to ${state}`, async (t) => {
