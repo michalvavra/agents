@@ -28,6 +28,15 @@ afterEach(async () => {
 	await rm(data, { recursive: true });
 });
 
+/** Gives the sessions `one` and `two` these locations on the server; `null`: none. */
+function locate(one: string | null, two: string | null): void {
+	const server = new DatabaseSync(join(data, "server", "store.sqlite"));
+	const set = server.prepare(`UPDATE "pi.sessions.store:pi.sessions.agents" SET "location" = ? WHERE "session" = ?`);
+	set.run(one, "one");
+	set.run(two, "two");
+	server.close();
+}
+
 /** A session's store, its entries in `table`, open. */
 async function session(name: string, table = "pi.harness.durable:entries"): Promise<DatabaseSync> {
 	await mkdir(join(data, "workers", name));
@@ -157,15 +166,50 @@ describe("the session reader", () => {
 		assert.equal((await new SessionReader(data, "/home/me", () => 7).read()).problems[0]?.what, "all");
 	});
 
-	it("a Pi without sessions yet has no problem", async () => {
-		await rm(join(data, "workers"), { recursive: true });
+	it("counts sessions without a location, all of them or some, as ones without a folder", async () => {
+		for (const name of ["one", "two"]) {
+			const store = await session(name);
+			answer(store, 1);
+			store.close();
+		}
+		const folders = async () => {
+			const { answers, problems, failures } = await new SessionReader(data, "/home/me", () => 7).read();
+			assert.deepEqual([problems, failures], [[], []]);
+			return answers.map(({ session, folder }) => [session, folder]).sort();
+		};
+		const none = [
+			["one", ""],
+			["two", ""],
+		];
+		locate(null, null);
+		assert.deepEqual(await folders(), none, "no location at all");
+		locate("null", "null");
+		assert.deepEqual(await folders(), none, "a location stored as JSON's null");
+		locate(JSON.stringify({ folder: "/home/me/code" }), null);
+		assert.deepEqual(await folders(), [
+			["one", "~/code"],
+			["two", ""],
+		]);
+	});
+
+	it("reads a store of a session the server lists no more", async () => {
+		const one = await session("one");
+		answer(one, 1);
+		one.close();
 		const server = new DatabaseSync(join(data, "server", "store.sqlite"));
 		server.exec(`DELETE FROM "pi.sessions.store:pi.sessions.agents"`);
 		server.close();
-		assert.deepEqual(await new SessionReader(data, "/home/me", () => 7).read(), {
-			answers: [],
-			problems: [],
-			failures: [],
-		});
+		const { answers, problems } = await new SessionReader(data, "/home/me", () => 7).read();
+		assert.deepEqual([answers.map(({ folder }) => folder), problems], [[""], []]);
+	});
+
+	it("a Pi without sessions yet has no problem, with or without the workers' folder", async () => {
+		const server = new DatabaseSync(join(data, "server", "store.sqlite"));
+		server.exec(`DELETE FROM "pi.sessions.store:pi.sessions.agents"`);
+		server.close();
+		const nothing = { answers: [], problems: [], failures: [] };
+		assert.deepEqual(await new SessionReader(data, "/home/me", () => 7).read(), nothing);
+		await rm(join(data, "workers"), { recursive: true });
+		assert.deepEqual(await new SessionReader(data, "/home/me", () => 7).read(), nothing);
 	});
 });

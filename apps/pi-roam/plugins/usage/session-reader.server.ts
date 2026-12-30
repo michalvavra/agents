@@ -52,14 +52,19 @@ export type SessionReading = {
 	readonly failures: readonly ReadFailure[];
 };
 
+/** Whether a file call failed because there is no such file or folder. */
+function isMissing(error: unknown): boolean {
+	// Node's file calls reject with its own errors, which carry a code.
+	return (error as NodeJS.ErrnoException).code === "ENOENT";
+}
+
 /** Its size and time of change; `""` when there is no such file. */
 async function stampOf(path: string): Promise<string> {
 	try {
 		const { size, mtimeMs } = await stat(path);
 		return size === 0 ? "" : `${size}:${mtimeMs}`;
 	} catch (error) {
-		// Node's file calls reject with its own errors, which carry a code.
-		if ((error as NodeJS.ErrnoException).code === "ENOENT") return "";
+		if (isMissing(error)) return "";
 		throw error;
 	}
 }
@@ -100,15 +105,14 @@ export class SessionReader {
 			failures.push({ reading: server, error });
 			problems.push({ what: "folders", count: 0, detail: errorWords(error) });
 		}
-		// A Pi without sessions has no folder of theirs yet.
-		if (folders?.size === 0) return { answers: [], problems, failures };
-
 		const workers = join(this.#dataDir, "workers");
 		let sessions: string[];
 		try {
 			const found = await readdir(workers, { withFileTypes: true });
 			sessions = found.filter((entry) => entry.isDirectory()).map(({ name }) => name);
 		} catch (error) {
+			// A Pi that has made no session yet has no folder for their workers either.
+			if (folders?.size === 0 && isMissing(error)) return { answers: [], problems, failures };
 			return {
 				answers: [],
 				problems: [{ what: "all", count: 0, detail: errorWords(error) }],
@@ -197,7 +201,7 @@ export class SessionReader {
 		return { session, provider, model, at, tokens, cached, value };
 	}
 
-	/** Each session's folder, as the page names it. */
+	/** Every session the server knows, with its folder as the page names it; `""` for one without a location. */
 	async #folders(path: string): Promise<Map<string, string>> {
 		const log = await stampOf(`${path}-wal`);
 		const store = openStoreReadOnly(path, log === "");
@@ -209,8 +213,8 @@ export class SessionReader {
 		}
 		return new Map(
 			rows.flatMap(({ session, folder }) =>
-				typeof session === "string" && typeof folder === "string"
-					? [[session, this.#named(session, folder)] as const]
+				typeof session === "string"
+					? [[session, typeof folder === "string" ? this.#named(session, folder) : ""] as const]
 					: [],
 			),
 		);

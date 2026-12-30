@@ -1,7 +1,7 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
 	"name": "michalvavra.usage",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"icon": "monitoring",
 	"title": "Usage",
 	"description": "How much of your AI subscriptions is used and when their limits reset, prepaid credit left, and what your Pi Roam sessions used by provider and model."

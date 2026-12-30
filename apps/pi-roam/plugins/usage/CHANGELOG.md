@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.0.1]
+
+### Fixed
+
+- Sessions without a folder count again, under "No folder". When no session had one, the page said nothing was used.
+
 ## [1.0.0]
 
 ### Added
