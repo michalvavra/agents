@@ -9,7 +9,7 @@ Use a Google Antigravity subscription in Pi Roam through the official Antigravit
 
 ## Install and use
 
-Add this folder on Pi Roam's **Plugins** page, or run `pi-roam plugin install /path/to/antigravity-provider`.
+Add the folder `apps/pi-roam` of this repository on Pi Roam's **Plugins** page, or run `pi-roam plugin install /path/to/agents/apps/pi-roam`.
 The plugin seeds **Antigravity** in Global. Its Settings show the CLI login state and **Refresh models**; pick one of its models in a session's model picker.
 
 The CLI manages authentication. The plugin does not read, copy or store your Google credentials. To change accounts, use `agy logout` and `agy login`, then refresh the models.
@@ -24,7 +24,7 @@ Each agy process runs in a private temporary folder, not `~/.gemini`. Your agy p
 
 ## Subscriptions
 
-The provider contributes Antigravity's usage to Provider stats: `agy usage --json` (the Gemini and Claude & GPT windows, 5 hours and weekly) and the account's plan from `agy acp`.
+The provider contributes Antigravity's usage to the [Usage](../usage/README.md) plugin: `agy usage --json` (the Gemini and Claude & GPT windows, 5 hours and weekly) and the account's plan from `agy acp`.
 
 ## Limitations
 
