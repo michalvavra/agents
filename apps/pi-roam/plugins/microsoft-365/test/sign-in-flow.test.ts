@@ -1,6 +1,9 @@
 // Signing in against a stand-in for Microsoft: the browser's return, and the port its listener holds.
 
 import assert from "node:assert/strict";
+import { once } from "node:events";
+import { connect } from "node:net";
+import { text } from "node:stream/consumers";
 import { describe, it } from "node:test";
 import { annSignIn } from "./memory-sign-ins.ts";
 import { ANN, EMAIL, jsonAnswer, LATER, microsoftStandIn, newTokenAnswer, REDIRECT } from "./microsoft-stand-in.ts";
@@ -65,4 +68,65 @@ describe("createSignInFlow", () => {
 		await renewing;
 		assert.deepEqual(await store.read(EMAIL), newer);
 	});
+
+	it("refuses a state as long as its own but of other letters, and goes on waiting", async (t) => {
+		const { signIns, sent } = microsoftStandIn(t, null, newTokenAnswer);
+		const state = stateOf(await signIns.startSignIn(ANN));
+		assert.equal(state.length, 22);
+		const other = encodeURIComponent("é".repeat(state.length));
+		assert.match(await rawAnswer(`/callback?code=mine&state=${other}`), /^HTTP\/1\.1 400 /);
+		assert.equal(sent.length, 0);
+		assert.match(await rawAnswer(`/callback?code=mine&state=${state}`), /^HTTP\/1\.1 200 /);
+	});
+
+	it("refuses an address that can't be read, and goes on waiting", async (t) => {
+		const { signIns, sent } = microsoftStandIn(t, null, newTokenAnswer);
+		const state = stateOf(await signIns.startSignIn(ANN));
+		assert.match(await rawAnswer("//[invalid"), /^HTTP\/1\.1 400 /);
+		assert.equal(sent.length, 0);
+		assert.match(await rawAnswer(`/callback?code=mine&state=${state}`), /^HTTP\/1\.1 200 /);
+	});
+
+	it("uses the code once for two returns on sockets open already", async (t) => {
+		const asked = Promise.withResolvers<void>();
+		const tokens = Promise.withResolvers<Response>();
+		let exchanges = 0;
+		const { signIns, sent } = microsoftStandIn(t, null, () => {
+			asked.resolve();
+			// Only the first one waits: a second one would show at once.
+			return ++exchanges === 1 ? tokens.promise : newTokenAnswer();
+		});
+		const address = `/callback?code=mine&state=${stateOf(await signIns.startSignIn(ANN))}`;
+		// The second one's request is under way, only its last line missing, so closing the listener leaves it open.
+		const second = await openRequest(address);
+		const first = await openRequest(address);
+		first.finish();
+		await asked.promise;
+		second.finish();
+		assert.match(await second.answer, /^HTTP\/1\.1 400 /);
+		tokens.resolve(newTokenAnswer());
+		assert.match(await first.answer, /^HTTP\/1\.1 200 /);
+		assert.equal(sent.length, 1);
+	});
 });
+
+/** The state of the sign-in whose page at Microsoft is `page`. */
+function stateOf(page: string): string {
+	return new URL(page).searchParams.get("state") ?? "";
+}
+
+/** A request of `address` as it is written here, all sent but its last line: `fetch` would put the address right. */
+async function openRequest(address: string) {
+	const socket = connect(Number(new URL(REDIRECT).port), "localhost");
+	await once(socket, "connect");
+	const answer = text(socket);
+	await new Promise((sent) => socket.write(`GET ${address} HTTP/1.1\r\nHost: localhost\r\n`, sent));
+	return { answer, finish: () => void socket.write("\r\n") };
+}
+
+/** The listener's whole answer to `address`. */
+async function rawAnswer(address: string): Promise<string> {
+	const { answer, finish } = await openRequest(address);
+	finish();
+	return answer;
+}

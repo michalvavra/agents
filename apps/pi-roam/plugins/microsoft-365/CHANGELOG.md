@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.4.1]
+
+- A malformed request to the port a sign-in waits on no longer stops Pi: it is refused, and the sign-in goes on waiting.
+- The code a browser brings back is used once, also when two requests bring it at the same time.
+- MIT license.
+
 ## [0.4.0]
 
 - Accounts are added, changed and removed on the connection's Settings face, by Admins. Accounts in

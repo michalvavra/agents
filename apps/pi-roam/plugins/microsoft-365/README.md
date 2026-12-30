@@ -63,3 +63,7 @@ pnpm run test:page
 keeps must stay as it is: the kind's versions (`contract-history.ts`), the tables (`account-store.ts`), the sign-ins'
 JSON (`sign-in-store.ts`), the approvals' memos (`write-approval.ts`, `send-approval.ts`) and the draft's digest
 (`mail-drafts.ts`).
+
+## License
+
+MIT, see `LICENSE`.

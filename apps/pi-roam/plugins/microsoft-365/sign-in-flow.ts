@@ -4,6 +4,7 @@
 
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer, type RequestListener, type Server } from "node:http";
+import { reportError } from "@earendil-works/pi-roam/v1";
 import type { AccountApp } from "./account-store.ts";
 import { SIGN_IN_REDIRECT_URI, SIGN_IN_SCOPES } from "./own.ts";
 import type { MicrosoftSignIn, SignInStore } from "./sign-in-store.ts";
@@ -132,30 +133,44 @@ export function createSignInFlow(
 }
 
 /**
- * Answers the browser Microsoft sends back to `redirect`, taking only the sign-in started with `state`: `take` gets its
- * code (`null`: Microsoft gave none) and answers the sign-in finishing (`undefined`: there is none).
+ * Answers the browser Microsoft sends back to `redirect`, taking only the sign-in started with `state`, once: `take`
+ * gets its code (`null`: Microsoft gave none) and answers the sign-in finishing (`undefined`: there is none). Anything on
+ * this machine may ask here, and an error left to itself would end the whole server: none leaves this handler.
  */
 function browserReturn(
 	redirect: URL,
 	state: string,
 	take: (code: string | null) => Promise<void> | undefined,
 ): RequestListener {
-	return (request, response) => {
-		const url = new URL(request.url ?? "/", redirect);
-		const say = (status: number, words: string) => {
-			response.writeHead(status, { "Content-Type": "text/plain; charset=utf-8", Connection: "close" });
-			response.end(words);
-		};
-		if (url.pathname !== redirect.pathname) return say(404, "Not found");
-		if (!isSameSecret(url.searchParams.get("state") ?? "", state)) {
-			return say(400, "This sign-in is not the one waiting.");
+	let isTaken = false;
+	const answerReturn = async (address: string): Promise<readonly [status: number, words: string]> => {
+		if (!URL.canParse(address, redirect)) return [400, "This address can't be read."];
+		const url = new URL(address, redirect);
+		if (url.pathname !== redirect.pathname) return [404, "Not found"];
+		// Closing the listener leaves the sockets open already: a second return may still come in on one.
+		if (isTaken || !isSameSecret(url.searchParams.get("state") ?? "", state)) {
+			return [400, "This sign-in is not the one waiting."];
 		}
+		isTaken = true;
 		const finishing = take(url.searchParams.get("code"));
-		if (finishing === undefined) return say(400, "Microsoft didn't sign you in. Try again from Pi.");
-		finishing.then(
-			() => say(200, "Signed in. You can close this tab."),
-			() => say(502, "Microsoft didn't finish the sign-in. Try again from Pi."),
+		if (finishing === undefined) return [400, "Microsoft didn't sign you in. Try again from Pi."];
+		return finishing.then(
+			() => [200, "Signed in. You can close this tab."] as const,
+			() => [502, "Microsoft didn't finish the sign-in. Try again from Pi."] as const,
 		);
+	};
+	return (request, response) => {
+		answerReturn(request.url ?? "/")
+			.then(([status, words]) => {
+				response.writeHead(status, { "Content-Type": "text/plain; charset=utf-8", Connection: "close" });
+				response.end(words);
+			})
+			.catch((error: unknown) => {
+				// Its name alone: what it says may repeat the address, which has the code.
+				const name = error instanceof Error ? error.name : typeof error;
+				reportError("microsoft-365: the browser's return", new Error(`the listener failed (${name})`));
+				response.destroy();
+			});
 	};
 }
 
@@ -198,5 +213,7 @@ function signedOutError(email: string): Error {
 
 /** Compared in constant time: how long it takes tells nothing of the secret. */
 function isSameSecret(a: string, b: string): boolean {
-	return a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+	// By bytes: two texts of the same length may have different ones, which `timingSafeEqual` throws at.
+	const [given, secret] = [Buffer.from(a), Buffer.from(b)];
+	return given.length === secret.length && timingSafeEqual(given, secret);
 }
