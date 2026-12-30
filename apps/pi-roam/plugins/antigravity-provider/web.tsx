@@ -2,6 +2,8 @@
 
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import { thingPage } from "@earendil-works/pi-roam/v1/web";
+import { CodingRailRows } from "@earendil-works/pi-roam/v1/web/coding";
+import { pluginRailRow } from "../../shared/plugin-rail-row.tsx";
 import {
 	ANTIGRAVITY_SETTINGS_READ,
 	ANTIGRAVITY_STATUS_READ,
@@ -21,5 +23,6 @@ export default defineFacet((_host, self) => {
 		settings: { component: AntigravityProviderSettings, read: ANTIGRAVITY_SETTINGS_READ },
 		status: { component: AntigravityProviderStatus, read: ANTIGRAVITY_STATUS_READ },
 	});
+	self.contribute(CodingRailRows, [pluginRailRow(AntigravityProviderKind.name)]);
 	self.contribute(Translations, messages.translations);
 });

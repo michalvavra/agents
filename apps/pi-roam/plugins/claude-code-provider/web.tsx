@@ -2,6 +2,8 @@
 
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import { thingPage } from "@earendil-works/pi-roam/v1/web";
+import { CodingRailRows } from "@earendil-works/pi-roam/v1/web/coding";
+import { pluginRailRow } from "../../shared/plugin-rail-row.tsx";
 import {
 	CLAUDE_CODE_SETTINGS_READ,
 	CLAUDE_CODE_STATUS_READ,
@@ -21,5 +23,6 @@ export default defineFacet((_host, self) => {
 		settings: { component: ClaudeCodeProviderSettings, read: CLAUDE_CODE_SETTINGS_READ },
 		status: { component: ClaudeCodeProviderStatus, read: CLAUDE_CODE_STATUS_READ },
 	});
+	self.contribute(CodingRailRows, [pluginRailRow(ClaudeCodeProviderKind.name)]);
 	self.contribute(Translations, messages.translations);
 });

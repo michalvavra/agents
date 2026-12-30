@@ -2,6 +2,8 @@
 
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import { requestForm, thingPage } from "@earendil-works/pi-roam/v1/web";
+import { CodingRailRows } from "@earendil-works/pi-roam/v1/web/coding";
+import { pluginRailRow } from "../../shared/plugin-rail-row.tsx";
 import { ConnectionSettings } from "./connection-settings.tsx";
 import { Microsoft365Kind, SendApproval, WriteApproval } from "./contract.ts";
 import { messages } from "./messages.ts";
@@ -16,6 +18,7 @@ export default defineFacet((_host, self) => {
 		configuration: true,
 		settings: { component: ConnectionSettings, read: [] },
 	});
+	self.contribute(CodingRailRows, [pluginRailRow(Microsoft365Kind.name)]);
 	requestForm(self, WriteApproval);
 	requestForm(self, SendApproval, SendForm);
 	self.contribute(Translations, messages.translations);

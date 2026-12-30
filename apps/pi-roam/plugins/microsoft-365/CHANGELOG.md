@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.4.2]
+
+- Says "Plugin" at the end of its row in the sidebar too.
+
 ## [0.4.1]
 
 - A malformed request to the port a sign-in waits on no longer stops Pi: it is refused, and the sign-in goes on waiting.

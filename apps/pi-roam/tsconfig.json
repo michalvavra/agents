@@ -1,4 +1,4 @@
 {
 	"extends": "@earendil-works/pi-roam/tsconfig.plugin.json",
-	"include": ["plugins/**/*.ts", "plugins/**/*.tsx", "shared/**/*.ts"]
+	"include": ["plugins/**/*.ts", "plugins/**/*.tsx", "shared/**/*.ts", "shared/**/*.tsx", "test-plugins/**/*.ts"]
 }

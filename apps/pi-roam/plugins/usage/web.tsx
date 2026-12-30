@@ -2,9 +2,10 @@
 
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import { MonitoringIcon, thingPage } from "@earendil-works/pi-roam/v1/web";
-import { CodingRailSections } from "@earendil-works/pi-roam/v1/web/coding";
+import { CodingRailRows, CodingRailSections } from "@earendil-works/pi-roam/v1/web/coding";
 import { modalRouteView } from "@earendil-works/pi-roam/v1/web/kit";
 import { SessionParts, sidePart } from "@earendil-works/pi-roam/v1/web/transcript";
+import { pluginRailRow } from "../../shared/plugin-rail-row.tsx";
 import { UsageOverviewKind } from "./contract.ts";
 import { UsageLink, UsageSheet, UsageTab } from "./contract.web.ts";
 import { messages } from "./messages.ts";
@@ -24,6 +25,7 @@ export default defineFacet((_host, self) => {
 		configuration: true,
 		settings: { component: UsageSettings, read: SETTINGS_READ },
 	});
+	self.contribute(CodingRailRows, [pluginRailRow(UsageOverviewKind.name)]);
 	// Search is 2.
 	self.contribute(CodingRailSections, [{ slot: "header", part: UsageLink, order: 3, component: UsageSidebarLink }]);
 	modalRouteView(self, { id: UsageSheet, component: UsageSheetView, route: usageRoute });
