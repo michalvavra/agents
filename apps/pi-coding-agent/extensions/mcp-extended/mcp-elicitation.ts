@@ -576,9 +576,11 @@ function openUrlInBrowser(url: string): Promise<void> {
 type McpRequestHandler = (params: unknown, context: { signal: AbortSignal }) => Promise<unknown>;
 type PendingRequest = { timer?: ReturnType<typeof setTimeout> };
 
-/** The parts of a pi-mcp McpClient the patch uses. `pending` and `armTimeout` are internals. */
+/** The parts of a pi-mcp McpClient the patch uses. `meta`, `pending` and `armTimeout` are internals. */
 type PatchableMcpClient = {
 	options: Readonly<Record<string, unknown> & { name?: string; capabilities?: Record<string, unknown> }>;
+	/** What the client tells servers about itself: at the handshake, or with each request where there is none. */
+	meta: { clientCapabilities: Record<string, unknown> };
 	connectionState?: string;
 	serverInfo?: { name?: string; title?: string };
 	setRequestHandler(method: string, handler: McpRequestHandler): () => void;
@@ -739,10 +741,8 @@ export function installMcpElicitationPatch(module: PiMcpModule): McpElicitationP
 					}
 				}),
 			);
-			client.options = Object.freeze({
-				...options,
-				capabilities: { ...options.capabilities, elicitation: { form: {}, url: {} } },
-			});
+			const { meta } = client;
+			meta.clientCapabilities = { ...meta.clientCapabilities, elicitation: { form: {}, url: {} } };
 			attachedOrigins.set(client, origin);
 		} catch (error) {
 			for (const dispose of disposers) dispose();

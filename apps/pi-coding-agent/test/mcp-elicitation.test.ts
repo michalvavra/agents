@@ -497,6 +497,38 @@ test("the patch declares elicitation, answers requests, and pauses the waiting t
 	}
 });
 
+test("a server without a handshake asks within a tool call's result, and gets the answer with the next try", async () => {
+	const { TestMcpClient, patch } = patchedClientModule();
+	patch.handler = async () => ({ action: "accept", content: { repo: "acme/site" } });
+	const { client: clientTransport, server: serverTransport } = createInMemoryTransportPair();
+	const calls: Array<{ inputResponses?: unknown; _meta: Record<string, unknown> }> = [];
+	serverTransport.onMessage((message) => {
+		if (!("method" in message) || !("id" in message)) return;
+		const answer = (result: Record<string, unknown>) =>
+			void serverTransport.send({ jsonrpc: "2.0", id: message.id, result });
+		if (message.method === "server/discover") {
+			return answer({ supportedVersions: ["2026-07-28"], capabilities: { tools: {} } });
+		}
+		calls.push(message.params as (typeof calls)[number]);
+		const { method, params } = elicitForm("unused");
+		if (calls.length === 1)
+			return answer({ resultType: "input_required", inputRequests: { repo: { method, params } } });
+		answer({ content: [{ type: "text", text: "deleted" }] });
+	});
+	await serverTransport.start();
+	const client = new TestMcpClient({ name: "pi", version: "1.0.0", protocol: "2026-07-28", requestTimeoutMs: 5000 });
+	await client.connect(clientTransport);
+	try {
+		assert.deepEqual((await client.callTool("delete_repo", {})).content, [{ type: "text", text: "deleted" }]);
+		assert.deepEqual(calls[0]?._meta["io.modelcontextprotocol/clientCapabilities"], {
+			elicitation: { form: {}, url: {} },
+		});
+		assert.deepEqual(calls[1]?.inputResponses, { repo: { action: "accept", content: { repo: "acme/site" } } });
+	} finally {
+		await client.close();
+	}
+});
+
 test("overlapping elicitations keep the waiting tool call's timeout paused until the last one ends", async () => {
 	const { TestMcpClient, patch } = patchedClientModule();
 	const delays = [400, 900];
