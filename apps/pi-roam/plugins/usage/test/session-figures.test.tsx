@@ -9,6 +9,7 @@ import { waitFor } from "@testing-library/dom";
 import { SessionFigures } from "../session-figures.tsx";
 import { SessionProblem } from "../session-problem.tsx";
 import { sessionStats } from "../session-stats.ts";
+import { PLAN } from "./held-usage.ts";
 
 const now = epochNow();
 const ANSWER = { folder: "~/code", model: "opus", at: now, tokens: 100, cached: 50 };
@@ -26,7 +27,7 @@ const STATS = {
 };
 
 function showFigures(page: ComponentPage): void {
-	const reports = [{ id: "acme", title: "Acme", windows: [], checkedAt: now }];
+	const reports = [{ id: "acme", title: "Acme", ...PLAN, windows: [], checkedAt: now }];
 	page.render(<SessionFigures days={30} reports={reports} stats={STATS} />);
 }
 

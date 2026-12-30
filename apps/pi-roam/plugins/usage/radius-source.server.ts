@@ -2,6 +2,7 @@
 // here and not in a provider plugin, as Radius is Pi Roam's own.
 
 import type { Context } from "@earendil-works/pi-roam/v1";
+import { RadiusModels } from "@earendil-works/pi-roam/v1/radius";
 import type { RadiusAccessValue } from "@earendil-works/pi-roam/v1/server/radius";
 import type { SubscriptionReading, SubscriptionSource } from "./sources.ts";
 
@@ -16,6 +17,8 @@ export function radiusSource(access: RadiusAccessValue | undefined): Subscriptio
 		// "-" is the organization the person is in.
 		manageUrl: "https://radius.earendil.com/o/-/billing",
 		billing: "usage",
+		// Not a Radius provider someone added with a key of its own: that one has another balance.
+		providerKind: RadiusModels.name,
 		read: (ctx) => readRadiusBalance(access, ctx),
 	};
 }

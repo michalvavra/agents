@@ -25,6 +25,10 @@ describe("Radius's balance", () => {
 		assert.equal(radiusSource(ACCESS)?.id, "radius");
 	});
 
+	it("is about the models of this Pi's own sign-in alone", () => {
+		assert.equal(radiusSource(ACCESS)?.providerKind, "pi.radius.models");
+	});
+
 	it("is read from the organization's billing", async () => {
 		const asked = answering({ currency: "EUR", balance: { available: 28.45 } });
 		assert.deepEqual(await radiusSource(ACCESS)?.read(context), {

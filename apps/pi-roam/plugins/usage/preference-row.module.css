@@ -1,0 +1,157 @@
+.row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: center;
+	column-gap: var(--semantic-dimension-space-gap-x-small);
+}
+
+.row[data-editable] {
+	grid-template-columns: auto minmax(0, 1fr) auto auto;
+}
+
+/* As tall as the row, so a finger finds it. Only here does a finger drag: anywhere else it scrolls the page. */
+.grip {
+	display: grid;
+	place-items: center;
+	align-self: stretch;
+	inline-size: var(--semantic-dimension-size-medium);
+	color: var(--semantic-color-icon-secondary);
+	cursor: grab;
+	touch-action: none;
+}
+
+.grip:active {
+	cursor: grabbing;
+}
+
+.grip > svg {
+	inline-size: var(--semantic-dimension-size-icon);
+	block-size: var(--semantic-dimension-size-icon);
+}
+
+/* The row's press, as Pi's own rows have it. */
+.open {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto auto;
+	align-items: center;
+	column-gap: var(--semantic-dimension-space-gap-small);
+	min-block-size: var(--semantic-dimension-size-x-large);
+	padding-block: var(--semantic-dimension-space-padding-x-small);
+	padding-inline: var(--semantic-dimension-space-padding-small);
+	border: 0;
+	border-radius: var(--semantic-dimension-radius-small);
+	background: none;
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-primary);
+	text-align: start;
+	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
+}
+
+@media (hover: hover) and (pointer: fine) {
+	.open:hover {
+		background: var(--semantic-color-background-fill-ghost-neutral-hover);
+	}
+}
+
+.open:active {
+	background: var(--semantic-color-background-fill-ghost-neutral-active);
+}
+
+.open:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
+	outline-offset: calc(-1 * var(--semantic-dimension-border-width-focus-halo));
+}
+
+.open > svg {
+	inline-size: var(--semantic-dimension-size-icon);
+	block-size: var(--semantic-dimension-size-icon);
+	color: var(--semantic-color-icon-secondary);
+}
+
+.open[aria-expanded="true"] > svg {
+	rotate: 180deg;
+}
+
+.lines {
+	display: grid;
+	gap: var(--semantic-dimension-space-gap-xx-small);
+	min-inline-size: 0;
+}
+
+.title {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	column-gap: var(--semantic-dimension-space-gap-small);
+}
+
+.name {
+	overflow-wrap: anywhere;
+}
+
+.quiet,
+.figures,
+.models {
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.figures {
+	font-variant-numeric: tabular-nums;
+}
+
+/* Where they need two lines, the reset is the second. */
+.figures > span {
+	display: inline-block;
+}
+
+.figures[data-limit-state="low"] {
+	color: var(--semantic-color-text-warning);
+}
+
+.figures[data-limit-state="exhausted"] {
+	color: var(--semantic-color-text-negative);
+}
+
+.warning {
+	color: var(--semantic-color-text-warning);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.models {
+	max-inline-size: 12rem;
+	text-align: end;
+	overflow-wrap: anywhere;
+}
+
+.panel {
+	padding-block-end: var(--semantic-dimension-space-padding-small);
+	padding-inline: var(--semantic-dimension-space-padding-small);
+}
+
+.row[data-editable] + .panel {
+	padding-inline-start: calc(var(--semantic-dimension-size-medium) + var(--semantic-dimension-space-padding-small));
+}
+
+@container (inline-size < 30rem) {
+	/* Which models it takes in stands under the figures. */
+	.models {
+		grid-area: 2 / 1;
+		max-inline-size: none;
+		text-align: start;
+	}
+
+	.open > svg {
+		grid-area: 1 / 3 / span 2;
+	}
+
+	.menu {
+		inline-size: var(--semantic-dimension-size-large);
+		block-size: var(--semantic-dimension-size-large);
+	}
+
+	.row[data-editable] + .panel {
+		padding-inline-start: var(--semantic-dimension-space-padding-small);
+	}
+}

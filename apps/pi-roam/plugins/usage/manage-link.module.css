@@ -1,0 +1,44 @@
+/* As Elanor's compact icon button is drawn, which is a button and can't be a link: the fill is as wide as the icon, also
+ * where the target around it is larger. */
+.manage {
+	position: relative;
+	display: inline-grid;
+	flex: none;
+	place-items: center;
+	isolation: isolate;
+	box-sizing: border-box;
+	inline-size: var(--semantic-dimension-size-small);
+	block-size: var(--semantic-dimension-size-small);
+	border-radius: var(--semantic-dimension-radius-small);
+	color: var(--semantic-color-icon-primary);
+	-webkit-tap-highlight-color: transparent;
+}
+
+.manage::before {
+	content: "";
+	position: absolute;
+	z-index: -1;
+	inset: 0;
+	margin: auto;
+	border-radius: inherit;
+}
+
+.manage::before,
+.manage > svg {
+	inline-size: var(--semantic-dimension-size-icon);
+	block-size: var(--semantic-dimension-size-icon);
+}
+
+@media (hover: hover) and (pointer: fine) {
+	.manage:hover::before {
+		background: var(--semantic-color-background-fill-ghost-neutral-hover);
+	}
+}
+
+.manage:active::before {
+	background: var(--semantic-color-background-fill-ghost-neutral-active);
+}
+
+.manage:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
+}

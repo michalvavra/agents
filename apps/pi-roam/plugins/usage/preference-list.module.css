@@ -1,0 +1,53 @@
+/* The rows as Pi's settings rows are drawn (their own can't be dragged or opened in place). */
+.list {
+	container-type: inline-size;
+}
+
+.list[data-dragging] {
+	cursor: grabbing;
+}
+
+.rows {
+	position: relative;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	border-block-start: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
+}
+
+.item {
+	position: relative;
+	border-block-end: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
+}
+
+.item[data-dragged] {
+	opacity: var(--semantic-number-opacity-disabled);
+}
+
+/* Where the dragged row will go: before a row, or after a tier's last. Over the rule between them, so nothing shifts. */
+.item[data-drop]::before,
+.rows[data-drop]::after {
+	content: "";
+	position: absolute;
+	z-index: 1;
+	inset-inline: 0;
+	block-size: var(--semantic-dimension-border-width-medium);
+	border-radius: var(--semantic-dimension-radius-full);
+	background: var(--semantic-color-text-primary);
+	pointer-events: none;
+}
+
+.item[data-drop]::before {
+	inset-block-start: calc(-1 * var(--semantic-dimension-border-width-medium));
+}
+
+.rows[data-drop]::after {
+	inset-block-end: 0;
+}
+
+.empty {
+	padding: var(--semantic-dimension-space-padding-small);
+	border-block-end: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}

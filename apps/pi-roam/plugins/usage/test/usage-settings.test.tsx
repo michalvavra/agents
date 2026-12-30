@@ -10,12 +10,13 @@ import { UsageOverviewKind } from "../contract.ts";
 import { LimitLink } from "../sidebar-link.tsx";
 import { usageLimit } from "../sources.ts";
 import { SETTINGS_READ, UsageSettings } from "../usage-settings.tsx";
+import { PLAN } from "./held-usage.ts";
 
 const checkedAt = epochNow();
 const SNAPSHOT = {
 	reports: [
-		{ id: "claude-code", title: "Claude Code", windows: [usageLimit("Claude", 168, 11)], checkedAt },
-		{ id: "acme", title: "Acme", windows: [usageLimit("Acme", 5, 64)], checkedAt },
+		{ id: "claude-code", title: "Claude Code", ...PLAN, windows: [usageLimit("Claude", 168, 11)], checkedAt },
+		{ id: "acme", title: "Acme", ...PLAN, windows: [usageLimit("Acme", 5, 64)], checkedAt },
 	],
 	checkedAt,
 };

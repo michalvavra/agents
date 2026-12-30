@@ -8,6 +8,7 @@ import { DEFAULT_SIDEBAR_LIMIT, UsageOverviewKind, type UsageReport } from "../c
 import { UsageSheet } from "../contract.web.ts";
 import { LimitLink, UsageSidebarLink } from "../sidebar-link.tsx";
 import { usageLimit } from "../sources.ts";
+import { PLAN } from "./held-usage.ts";
 
 describe("the sidebar's link", () => {
 	it("leads to the sheet, with no ring while no limit is reported", async () => {
@@ -40,6 +41,7 @@ describe("the ring", () => {
 	const report = (id: string, name: string, usedPercent: number): UsageReport => ({
 		id,
 		title: name,
+		...PLAN,
 		windows: [usageLimit(name, 168, usedPercent)],
 		checkedAt,
 	});

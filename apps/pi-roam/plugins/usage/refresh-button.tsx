@@ -29,6 +29,7 @@ export function RefreshButton({
 					<IconButton
 						aria-busy={pending}
 						aria-label={label}
+						data-usage-refresh=""
 						className={pending ? styles.turning : undefined}
 						onClick={() => {
 							// Not `disabled` meanwhile: that would drop the focus and the tooltip.

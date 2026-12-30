@@ -3,7 +3,7 @@
 import { useAction, useMessages, useWatch } from "@earendil-works/pi-roam/v1/web";
 import { useState } from "react";
 import { ChoiceSwitch } from "./choice-switch.tsx";
-import type { UsageReport } from "./contract.ts";
+import { FRESH_FIGURES_MS, type UsageReport } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { QuietNote } from "./quiet-note.tsx";
 import { RefreshButton } from "./refresh-button.tsx";
@@ -11,7 +11,7 @@ import { SessionFigures } from "./session-figures.tsx";
 import { SessionProblem } from "./session-problem.tsx";
 import { STAT_RANGE_DAYS } from "./session-stats.ts";
 import styles from "./sessions-section.module.css";
-import { FRESH_FIGURES_MS, useFreshFigures } from "./use-fresh-figures.ts";
+import { useFreshFigures } from "./use-fresh-figures.ts";
 import type { UsageHeld } from "./usage-hold.ts";
 
 /** The sessions' figures for a reader who may see them (`stats`); `reports` names their providers. */

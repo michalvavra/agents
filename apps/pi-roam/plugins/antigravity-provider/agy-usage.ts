@@ -3,7 +3,7 @@
 
 import type { EpochMs } from "@earendil-works/pi-roam/v1";
 import { redactedStart, redactSecrets } from "../../shared/secret-redaction.ts";
-import type { SubscriptionReading, UsageWindow } from "../usage/contract.ts";
+import type { LimitGroup, SubscriptionReading, UsageWindow } from "../usage/sources.ts";
 import { fieldsOf } from "./acp-updates.ts";
 import { readAgyAccount, readAgyPlan } from "./agy-account.ts";
 import { type AgyEnvironment, requireAgyCommand, runAgyCommand } from "./agy-cli.ts";
@@ -19,6 +19,15 @@ const USAGE_PERIODS: Readonly<Record<string, Pick<UsageWindow, "period" | "windo
 	"5h": { period: "5h", windowMs: 5 * HOUR_MS },
 	daily: { period: "1d", windowMs: 24 * HOUR_MS },
 };
+
+/** The limits agy has for each of its groups, as `USAGE_PERIODS` names them. */
+const AGY_LIMIT_PERIODS = ["5h", "7d"];
+
+/** Antigravity's models by the limits they share, each group labelled as `usageGroupName` names its windows. */
+export const AGY_LIMIT_GROUPS: readonly LimitGroup[] = [
+	{ key: "gemini", label: "Gemini", modelPrefixes: ["gemini"], periods: AGY_LIMIT_PERIODS },
+	{ key: "claude-gpt", label: "Claude & GPT", modelPrefixes: ["claude", "gpt"], periods: AGY_LIMIT_PERIODS },
+];
 
 /** "Gemini Models" is "Gemini" and "Claude and GPT models" is "Claude & GPT"; other names stand as they are. */
 export function usageGroupName(name: string): string {
@@ -36,6 +45,8 @@ function usageWindowOf(name: string, bucket: unknown, position: number): UsageWi
 	return {
 		id: `${name}:${typeof id === "string" && id !== "" ? id : String(window ?? position)}`,
 		name,
+		// Of a group agy adds later no models are known: under its own name it counts none.
+		group: AGY_LIMIT_GROUPS.find(({ label }) => label === name)?.key ?? name,
 		usedPercent: Math.min(100, Math.max(0, (1 - left) * 100)),
 		// The brand is made here: agy's time, read as milliseconds.
 		...(Number.isFinite(resetsAt) ? { resetsAt: resetsAt as EpochMs } : {}),

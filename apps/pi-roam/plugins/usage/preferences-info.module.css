@@ -1,0 +1,5 @@
+.info.info {
+	max-inline-size: min(20rem, var(--available-width));
+	font: var(--semantic-typography-ui-secondary);
+	text-wrap: pretty;
+}

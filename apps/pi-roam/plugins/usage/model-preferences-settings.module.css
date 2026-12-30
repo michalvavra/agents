@@ -1,0 +1,11 @@
+.heading {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-xx-small);
+}
+
+/* The icon is as quiet as the heading, and doesn't make its line higher. */
+.heading > button {
+	margin-block: calc(-1 * var(--semantic-dimension-space-padding-x-small));
+	color: var(--semantic-color-icon-secondary);
+}

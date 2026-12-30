@@ -47,7 +47,7 @@ This provider is experimental. Requests count against your Claude subscription's
 
 When Claude Code reports that an answer was charged to usage credits instead of your plan, the turn fails and Pi stops, so the agents send no more. That answer is already charged. `PI_CLAUDE_CODE_ALLOW_USAGE_CREDITS=1` allows it.
 
-The provider also gives the usage plugin your plan and its limits: 5 hours, weekly, and weekly for single models.
+The provider also gives the usage plugin your plan and its limits: 5 hours, weekly, and weekly for single models. It also tells how many limit resets you can use by hand and when they expire. It never uses one, and doesn't keep their ids.
 
 ## Limitations
 

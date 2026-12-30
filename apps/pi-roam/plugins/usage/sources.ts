@@ -1,11 +1,17 @@
 // What a provider's server facet needs to show its subscription here: the registry it contributes a source to, the
 // source's shape, and a maker for its limits. Server code only.
 
-import type { Context, EpochMs, Registry } from "@earendil-works/pi-roam/v1";
-import type { SubscriptionReading, UsageWindow } from "./contract.ts";
+import type { Context, EpochMs, KindName, Registry } from "@earendil-works/pi-roam/v1";
+import type { BillingKind, LimitGroup, SubscriptionReading, UsageWindow } from "./contract.ts";
 import { usagePlugin } from "./plugin.ts";
 
-export type { SubscriptionReading, UsageWindow } from "./contract.ts";
+export {
+	DEFAULT_LIMIT_GROUP,
+	type LimitGroup,
+	type LimitResets,
+	type SubscriptionReading,
+	type UsageWindow,
+} from "./contract.ts";
 
 /** One subscription: everything the page needs to show it and its models' use (README, "Add a subscription"). */
 export type SubscriptionSource = {
@@ -15,7 +21,13 @@ export type SubscriptionSource = {
 	/** An `https:` page where a person manages it. */
 	readonly manageUrl?: string;
 	/** `"subscription"`: a flat plan, its answers cost nothing more; `"usage"`: each answer is paid for. */
-	readonly billing: "subscription" | "usage";
+	readonly billing: BillingKind;
+	/** The kind of its model provider, whose models it is about; left out: Pi Roam's own provider of this `id`. */
+	readonly providerKind?: KindName;
+	/** `false`: it has no chat models (classifiers alone, say), so it has no place in the model preferences. */
+	readonly hasChatModels?: false;
+	/** Its models by the limits they share; left out: all of them share every limit without `modelPrefixes`. */
+	readonly limitGroups?: readonly LimitGroup[];
 	/** Reads it now, or throws an error in words a person can act on. */
 	readonly read: (ctx: Context) => Promise<SubscriptionReading>;
 };

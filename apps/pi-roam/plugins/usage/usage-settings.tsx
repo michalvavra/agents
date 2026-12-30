@@ -1,4 +1,4 @@
-// The Usage thing's part of its Settings face: which limit the circle in the sidebar shows.
+// The Usage thing's part of its Settings face: which limit the circle in the sidebar shows, and the model preferences.
 
 import {
 	ErrorLine,
@@ -10,13 +10,17 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import type { UsageOverviewKind } from "./contract.ts";
 import { messages } from "./messages.ts";
+import { ModelPreferencesSettings } from "./model-preferences-settings.tsx";
 import { sidebarLimitKey, sidebarLimitOptions } from "./sidebar-limit.ts";
 import { useCurrentMinute } from "./use-current-minute.ts";
 
 /** What the part reads: its registration's `read` (`web.tsx`). */
-export const SETTINGS_READ = ["snapshot", "sidebarLimit"] as const;
+export const SETTINGS_READ = ["snapshot", "sidebarLimit", "modelPreferences"] as const;
 
-/** A list to pick the limit from; its name alone where the face is read-only or the reader may not change it. */
+/** The thing as the part holds it. */
+export type UsageSettingsHeld = ThingSettingsProps<typeof UsageOverviewKind, typeof SETTINGS_READ>["held"];
+
+/** A list to pick the limit from, its name alone where the face is read-only or the reader may not change it. */
 export function UsageSettings({ held, readOnly }: ThingSettingsProps<typeof UsageOverviewKind, typeof SETTINGS_READ>) {
 	const { t, locale } = useMessages(messages);
 	const now = useCurrentMinute();
@@ -43,6 +47,7 @@ export function UsageSettings({ held, readOnly }: ThingSettingsProps<typeof Usag
 				/>
 			</RowList>
 			<ErrorLine text={action.error} />
+			<ModelPreferencesSettings held={held} readOnly={readOnly} />
 		</>
 	);
 }

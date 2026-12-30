@@ -52,6 +52,16 @@ export function formatDollars(value: number, locale?: string): string {
 	}).format(value);
 }
 
+/** "$0.0525", "$2.00": a price per million tokens, to the cent or finer. */
+export function formatPrice(value: number, locale?: string): string {
+	return new Intl.NumberFormat(locale, {
+		style: "currency",
+		currency: "USD",
+		minimumFractionDigits: 2,
+		maximumFractionDigits: 4,
+	}).format(value);
+}
+
 /** "2,786", "13.4K", "738.8M": whole up to ten thousand, then short. */
 export function formatCount(value: number, locale?: string): string {
 	return new Intl.NumberFormat(

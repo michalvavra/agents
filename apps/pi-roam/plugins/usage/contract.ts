@@ -4,14 +4,18 @@
 import {
 	admin,
 	arr,
+	bool,
 	EpochMs,
 	editor,
 	type IdOf,
+	int,
+	KindName,
 	lit,
 	method,
 	nul,
 	num,
 	obj,
+	oneOf,
 	opt,
 	participant,
 	type Static,
@@ -21,8 +25,10 @@ import {
 import { messages } from "./messages.ts";
 import { usagePlugin } from "./plugin.ts";
 
-/** A quota window of a subscription, 5 hours or a week of usage, as it stands. */
-export const UsageWindow = obj({
+/** How old figures may be before whoever looks at them has new ones read. */
+export const FRESH_FIGURES_MS = 5 * 60 * 1000;
+
+const WINDOW_V1 = {
 	id: str(),
 	/** The model or models it covers: "Claude", "Gemini". */
 	name: str(),
@@ -32,6 +38,15 @@ export const UsageWindow = obj({
 	resetsAt: opt(EpochMs),
 	/** Its length in milliseconds, to compare the time passed with what is used. */
 	windowMs: opt(num()),
+};
+
+/** A quota window of a subscription, 5 hours or a week of usage, as it stands. */
+export const UsageWindow = obj({
+	...WINDOW_V1,
+	/** The `key` of the limit group it belongs to; left out: `DEFAULT_LIMIT_GROUP`. One no group has covers no model. */
+	group: opt(str()),
+	/** The models of its group it counts, as `LimitGroup`'s `modelPrefixes`; left out: all of them. */
+	modelPrefixes: opt(arr(str())),
 });
 export type UsageWindow = Static<typeof UsageWindow>;
 
@@ -39,8 +54,37 @@ export type UsageWindow = Static<typeof UsageWindow>;
 export const UsageCredit = obj({ remaining: num(), currency: str() });
 export type UsageCredit = Static<typeof UsageCredit>;
 
-/** One subscription: its plan, its windows, its credit, and what went wrong reading it. */
-export const UsageReport = obj({
+/** `"subscription"`: a flat plan, its answers cost nothing more; `"usage"`: each answer is paid for. */
+export const BillingKind = oneOf("subscription", "usage");
+export type BillingKind = Static<typeof BillingKind>;
+
+/** The key of the one limit group of a source that declares none. */
+export const DEFAULT_LIMIT_GROUP = "default";
+
+/** Models that use up the same limits, or the same credit: one row of the model preferences. */
+export const LimitGroup = obj({
+	/** Its key within the source. Stored in the preferences: it never changes. */
+	key: str(),
+	/** What tells it from the source's other groups: "Gemini". Left out: the source's title says it all. */
+	label: opt(str()),
+	/** The beginnings of its models' ids, in whole parts: `claude` is `claude-opus-5`, not `claudette`. Left out: all. */
+	modelPrefixes: opt(arr(str())),
+	/** The periods it always has a limit for, as `UsageWindow`'s: one that isn't reported is said to be unknown. */
+	periods: opt(arr(str())),
+});
+export type LimitGroup = Static<typeof LimitGroup>;
+
+/** Resets a person may use by hand, each bringing back a used up limit. Left out of a report: it doesn't say. */
+export const LimitResets = obj({
+	available: int({ min: 0 }),
+	/** When the soonest of them expires. */
+	expiresAt: opt(EpochMs),
+	/** The periods of the limits they bring back, as `UsageWindow`'s; left out: not known. */
+	periods: opt(arr(str())),
+});
+export type LimitResets = Static<typeof LimitResets>;
+
+const REPORT_V1 = {
 	/** The source's id: also the provider Pi Roam's sessions name in their answers. */
 	id: str(),
 	title: str(),
@@ -48,22 +92,62 @@ export const UsageReport = obj({
 	manageUrl: opt(str()),
 	plan: opt(str()),
 	account: opt(str()),
-	windows: arr(UsageWindow),
 	credit: opt(UsageCredit),
 	note: opt(str()),
 	/** Why the newest read failed; the figures beside it are then the last good ones. */
 	error: opt(str()),
 	/** When the figures were read; 0: never. */
 	checkedAt: EpochMs,
-});
+};
+
+const KEPT_V2 = {
+	...REPORT_V1,
+	windows: arr(UsageWindow),
+	/** Its windows say which models they count. Those that versions before 1.1.0 kept don't: they are only shown. */
+	covered: opt(bool()),
+};
+
+/** What a source declares of its models. */
+const DECLARED = {
+	billing: BillingKind,
+	/** The kind of the model provider it is about; left out: Pi Roam's own provider of the report's id. */
+	providerKind: opt(KindName),
+	/** None: it has no chat models, so nothing to prefer. */
+	limitGroups: arr(LimitGroup),
+};
+
+/** One subscription's last reading, as it is kept in the cache folder: without what its source declares. */
+export const KeptReport = obj({ ...KEPT_V2, limitResets: opt(LimitResets) });
+export type KeptReport = Static<typeof KeptReport>;
+
+/** One subscription: its plan, its windows, its credit, what went wrong reading it, and what its source declares. */
+export const UsageReport = obj({ ...KEPT_V2, limitResets: opt(LimitResets), ...DECLARED });
 export type UsageReport = Static<typeof UsageReport>;
 
 /** Every subscription's last reading; `checkedAt` is the newest one's. */
 export const UsageSnapshot = obj({ reports: arr(UsageReport), checkedAt: EpochMs });
 export type UsageSnapshot = Static<typeof UsageSnapshot>;
 
+/** The figures alone: what the agents' `usage` and `refresh` answer. */
+export const UsageFigures = obj({
+	reports: arr(obj({ ...REPORT_V1, windows: arr(obj(WINDOW_V1)), limitResets: opt(LimitResets) })),
+	checkedAt: EpochMs,
+});
+export type UsageFigures = Static<typeof UsageFigures>;
+
+/** The snapshot as version 2 had it, before resets. */
+const UsageSnapshotV2 = obj({ reports: arr(obj({ ...KEPT_V2, ...DECLARED })), checkedAt: EpochMs });
+export type UsageSnapshotV2 = Static<typeof UsageSnapshotV2>;
+
+/** The figures alone, as version 1 had them. */
+export const UsageSnapshotV1 = obj({
+	reports: arr(obj({ ...REPORT_V1, windows: arr(obj(WINDOW_V1)) })),
+	checkedAt: EpochMs,
+});
+export type UsageSnapshotV1 = Static<typeof UsageSnapshotV1>;
+
 /** What reading a subscription gives. */
-export type SubscriptionReading = Pick<UsageReport, "plan" | "account" | "credit" | "note" | "windows">;
+export type SubscriptionReading = Pick<UsageReport, "plan" | "account" | "credit" | "note" | "windows" | "limitResets">;
 
 const USED = {
 	sessions: num(),
@@ -156,17 +240,60 @@ export const DEFAULT_SIDEBAR_LIMIT: SidebarLimit = {
 	period: "7d",
 };
 
-/** The one Usage thing. The sessions' stats name folders, so only admins get them. */
-export const UsageOverviewKind = usagePlugin.thing("overview", {
+/** What agents may do with a limit group's models: use them, in the person's order; ask first; leave them alone. */
+export const PreferenceTier = oneOf("use", "ask", "avoid");
+export type PreferenceTier = Static<typeof PreferenceTier>;
+
+/** A limit group in the preferences: its source's id and its key there. */
+const RULE_KEY = { source: str(), group: str() };
+
+/** The person's choice for one limit group. */
+export const PreferenceRule = obj({
+	...RULE_KEY,
+	/** Its name when it was last saved, for as long as its source is gone. */
+	name: str(),
+	tier: PreferenceTier,
+	/** Only the families and models named here; they stay while it is off. */
+	onlySelected: bool(),
+	/** Families by key (`modelFamilyOf`): their models of tomorrow too. */
+	families: arr(str()),
+	/** Models by id. */
+	models: arr(str()),
+});
+export type PreferenceRule = Static<typeof PreferenceRule>;
+
+/** Which models agents are to use, one for the Pi. A tier's order is its rules' order in the list. */
+export const ModelPreferences = obj({ enabled: bool(), rules: arr(PreferenceRule) });
+export type ModelPreferences = Static<typeof ModelPreferences>;
+
+/** Until someone turns them on. */
+export const DEFAULT_MODEL_PREFERENCES: ModelPreferences = { enabled: false, rules: [] };
+
+const SentText = str({ min: 1, max: 200 });
+const SENT_KEY = { source: SentText, group: SentText };
+
+/** One change of the preferences. Each says only what it changes, so two people's changes at once both count. */
+export const PreferenceEdit = union([
+	obj({ kind: lit("enable"), on: bool() }),
+	/** To before the rule `before`, or to the tier's end (`null`, or `before` is no longer in the tier). */
+	obj({ kind: lit("move"), ...SENT_KEY, tier: PreferenceTier, before: union([obj(SENT_KEY), nul()]) }),
+	obj({ kind: lit("onlySelected"), ...SENT_KEY, on: bool() }),
+	obj({ kind: lit("family"), ...SENT_KEY, family: SentText, on: bool() }),
+	obj({ kind: lit("model"), ...SENT_KEY, model: SentText, on: bool() }),
+]);
+export type PreferenceEdit = Static<typeof PreferenceEdit>;
+
+/** The kind as it first shipped: open pages and workers may still hold it, so it never changes. */
+export const UsageOverviewKindV1 = usagePlugin.thing("overview", {
 	version: 1,
 	state: {
-		snapshot: UsageSnapshot,
+		snapshot: UsageSnapshotV1,
 		sessions: SessionStats,
 		/** One for the Pi: everybody's sidebar shows the same limit. It may name one that isn't reported now. */
 		sidebarLimit: SidebarLimit,
 	},
 	methods: {
-		usage: method(obj({}), UsageSnapshot),
+		usage: method(obj({}), UsageSnapshotV1),
 		refresh: method(RefreshSubscriptions, nul()),
 		refreshSessions: method(RefreshSessions, nul()),
 		setSidebarLimit: method(obj({ limit: SidebarLimit }), nul()),
@@ -194,6 +321,32 @@ export const UsageOverviewKind = usagePlugin.thing("overview", {
 	},
 	seed: { name: "Usage", input: {} },
 });
+
+/**
+ * Version 2 adds the model preferences: whoever sees the subscriptions reads them, and only admins change them, as they
+ * let agents spend money. Like version 1 it never changes.
+ */
+export const UsageOverviewKindV2 = UsageOverviewKindV1.evolve(
+	(e) =>
+		e
+			.state("snapshot", UsageSnapshotV2)
+			.addState("modelPreferences", ModelPreferences)
+			.addMethod("editModelPreferences", obj({ edit: PreferenceEdit }), nul())
+			.changeTick("view", { gives: ["snapshot", "sidebarLimit", "modelPreferences"] })
+			.changeTick("read", { gives: ["usage", "refresh", "snapshot", "modelPreferences"] })
+			.addTick("preferences", {
+				label: messages.message("tickPreferences"),
+				gives: ["view", "editModelPreferences"],
+			}),
+	{ for: { preferences: "people" }, atLeast: { preferences: admin } },
+);
+
+/**
+ * The one Usage thing. The sessions' stats name folders, so only admins get them. Version 3 adds the limit resets.
+ */
+export const UsageOverviewKind = UsageOverviewKindV2.evolve((e) =>
+	e.state("snapshot", UsageSnapshot).result("usage", UsageFigures),
+);
 
 /** The Usage thing's id. */
 export type UsageOverviewId = IdOf<typeof UsageOverviewKind>;

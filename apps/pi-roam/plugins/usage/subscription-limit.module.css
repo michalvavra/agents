@@ -76,6 +76,10 @@
 	color: var(--semantic-color-text-negative);
 }
 
+.reset {
+	grid-column: 4 / -1;
+}
+
 /* Two lines: name and bar, then percent and reset. */
 @container (inline-size < 34rem) {
 	.limit {
@@ -101,15 +105,10 @@
 		justify-self: start;
 	}
 
+	/* Over the free column too, or it would widen the heading's label column. The room before it is the percent's. */
 	.reset {
-		grid-area: 2 / 3 / auto / -1;
-		justify-self: end;
-	}
-}
-
-@container (inline-size < 20rem) {
-	/* Beside "100%" there is no room for it on one line: it would run into the digits. */
-	.limit[data-full] .reset {
+		grid-area: 2 / 2 / auto / -1;
+		padding-inline-start: 3.25rem;
 		white-space: normal;
 	}
 }

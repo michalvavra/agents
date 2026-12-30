@@ -3,11 +3,10 @@
 
 import { useAction } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useEffectEvent, useRef } from "react";
-import type { UsageSnapshot } from "./contract.ts";
+import { NO_TIME } from "@earendil-works/pi-roam/v1";
+import { FRESH_FIGURES_MS, type UsageSnapshot } from "./contract.ts";
 import type { UsageHeld } from "./usage-hold.ts";
 
-/** How old figures may be before new ones are read. */
-export const FRESH_FIGURES_MS = 5 * 60 * 1000;
 const LOOK_EVERY_MS = 30 * 1000;
 
 /** Keeps figures read `at` fresh (0: never read, `Infinity`: not known yet); no `refresh`: the reader may not. */
@@ -42,6 +41,7 @@ export function useFreshFigures(at: number, refresh: (() => Promise<unknown>) | 
 export function useFreshSubscriptions({ reports }: UsageSnapshot, manage: UsageHeld["can"]["manage"]): void {
 	const action = useAction(manage);
 	// Of no reports this is `Infinity`: nothing to refresh yet.
-	const oldest = Math.min(...reports.map(({ checkedAt }) => checkedAt));
+	// Figures an earlier version kept count as never read: they don't say which models they are about.
+	const oldest = Math.min(...reports.map(({ covered, checkedAt }) => (covered === true ? checkedAt : NO_TIME)));
 	useFreshFigures(oldest, manage && (() => action.run((ctx) => manage.refresh({ maxAge: FRESH_FIGURES_MS }, ctx))));
 }

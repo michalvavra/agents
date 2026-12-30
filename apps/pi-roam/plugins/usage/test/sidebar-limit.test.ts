@@ -7,6 +7,7 @@ import { DEFAULT_SIDEBAR_LIMIT, type SidebarLimit, type UsageReport } from "../c
 import { messages } from "../messages.ts";
 import { shownLimit, sidebarLimitKey, sidebarLimitOptions } from "../sidebar-limit.ts";
 import { usageLimit } from "../sources.ts";
+import { PAID, PLAN } from "./held-usage.ts";
 
 const NOW = Date.UTC(2026, 11, 29, 12);
 const HOUR = 3_600_000;
@@ -18,6 +19,7 @@ const MOST_USED: SidebarLimit = { kind: "mostUsed" };
 const CLAUDE: UsageReport = {
 	id: "claude-code",
 	title: "Claude Code",
+	...PLAN,
 	windows: [
 		// Claude's own id: it ends with the window's place in the answer.
 		{ ...usageLimit("Claude", 168, 11.4, new Date(NOW + 40 * HOUR)), id: "weekly_all:Claude:3" },
@@ -29,12 +31,14 @@ const CLAUDE: UsageReport = {
 const GEMINI: UsageReport = {
 	id: "antigravity",
 	title: "Antigravity",
+	...PLAN,
 	windows: [usageLimit("Gemini", 5, 71.6)],
 	checkedAt: READ,
 };
 const RADIUS: UsageReport = {
 	id: "radius",
 	title: "Radius",
+	...PAID,
 	windows: [],
 	credit: { remaining: 5, currency: "USD" },
 	checkedAt: READ,

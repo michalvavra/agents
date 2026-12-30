@@ -1,0 +1,28 @@
+/* One size whatever it says, so the labels of a list make a column. */
+.billing {
+	position: relative;
+	display: inline-grid;
+	flex: none;
+	place-items: center;
+	box-sizing: border-box;
+	inline-size: 2.25rem;
+	block-size: 1.25rem;
+	border: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-primary);
+	border-radius: var(--semantic-dimension-radius-small);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+	white-space: nowrap;
+}
+
+.billing:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
+}
+
+/* What a screen reader says instead. */
+.spoken {
+	position: absolute;
+	inline-size: 1px;
+	block-size: 1px;
+	overflow: clip;
+	clip-path: inset(50%);
+}

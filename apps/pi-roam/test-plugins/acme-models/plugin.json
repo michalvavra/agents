@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "acme.models",
+	"version": "0.0.0",
+	"icon": "key",
+	"title": "Acme's models",
+	"description": "Subscriptions and models of nobody's, for the tests of the model preferences."
+}

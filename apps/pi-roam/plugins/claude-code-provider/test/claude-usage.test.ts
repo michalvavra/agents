@@ -1,8 +1,12 @@
-// The usage endpoint's answers as the usage plugin's windows, whose ids its saved figures keep. Pure.
+// The usage endpoint's answers as the usage plugin's windows, whose ids its saved figures keep, and as the resets a
+// person can use; and what is asked of the endpoint.
 
 import assert from "node:assert/strict";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { describe, it } from "node:test";
-import { parseClaudeUsage } from "../claude-usage.ts";
+import { parseClaudeLimitResets, parseClaudeUsage, readClaudeUsage } from "../claude-usage.ts";
+import { fakeClaudeCommand, testFolder } from "./claude-fixture.ts";
 
 describe("Claude's usage windows", () => {
 	it("reads the usage endpoint's limits into windows of used percent, reset and length", () => {
@@ -42,6 +46,23 @@ describe("Claude's usage windows", () => {
 		);
 	});
 
+	it("counts every model in a limit of no model, and a model's alone in its own", () => {
+		const limits = [
+			{ kind: "weekly_all", percent: 1 },
+			{ kind: "weekly_scoped", percent: 2, scope: { model: { display_name: "Fable" } } },
+			{ kind: "weekly_scoped", percent: 3, scope: { model: { display_name: "Claude Opus 5.5" } } },
+		];
+		assert.deepEqual(
+			parseClaudeUsage({ limits }).map(({ modelPrefixes }) => modelPrefixes),
+			[undefined, ["claude-fable"], ["claude-opus-5-5"]],
+		);
+		const fixed = parseClaudeUsage({ seven_day: { utilization: 1 }, seven_day_sonnet: { utilization: 2 } });
+		assert.deepEqual(
+			fixed.map(({ modelPrefixes }) => modelPrefixes),
+			[undefined, ["claude-sonnet"]],
+		);
+	});
+
 	it("falls back to the plain five-hour and weekly figures", () => {
 		const windows = parseClaudeUsage({
 			five_hour: { utilization: 20, resets_at: "2026-12-29T21:50:22Z" },
@@ -59,5 +80,89 @@ describe("Claude's usage windows", () => {
 	it("leaves out what has no figure and keeps the rest's ids", () => {
 		const windows = parseClaudeUsage({ limits: [null, { kind: "odd" }, { kind: "monthly", percent: 120 }] });
 		assert.deepEqual(windows, [{ id: "monthly:Claude:2", name: "Claude", period: "limit", usedPercent: 100 }]);
+	});
+});
+
+describe("Claude's limit resets", () => {
+	const NOW = Date.UTC(2026, 11, 30);
+	const GRANT = {
+		id: "grant-secret",
+		resets_left: 1,
+		starts_at: "2026-12-01T00:00:00Z",
+		ends_at: "2027-01-04T00:00:00Z",
+		paused: false,
+		clears: ["seven_day"],
+	};
+	const read = (block: unknown) => parseClaudeLimitResets({ cedar_ember: block }, NOW);
+	const of = (...grants: unknown[]) => read({ eligible: true, grants });
+
+	it("are counted over the grants that can be used, with the soonest end and what they clear", () => {
+		assert.deepEqual(of(GRANT, { ...GRANT, resets_left: 2, ends_at: "2027-02-01T00:00:00Z" }), {
+			available: 3,
+			expiresAt: Date.UTC(2027, 0, 4),
+			periods: ["7d"],
+		});
+		assert.deepEqual(of({ resets_left: 1 }), { available: 1 }, "without an end, or what it clears");
+	});
+
+	it("say what they clear only where it is known, and the same for all", () => {
+		assert.equal(of({ ...GRANT, clears: ["seven_day", "something_new"] })?.periods, undefined);
+		assert.equal(of(GRANT, { ...GRANT, clears: ["five_hour"] })?.periods, undefined);
+		// A word every object of JavaScript has is none of the endpoint's either.
+		for (const word of ["toString", "constructor", "__proto__"])
+			assert.equal(of({ ...GRANT, clears: [word] })?.periods, undefined, word);
+	});
+
+	it("are none where the endpoint has none, doesn't say, or says it in a way not known", () => {
+		const unread = [
+			undefined,
+			null,
+			"yes",
+			{},
+			{ eligible: false, grants: [GRANT] },
+			{ eligible: true, grants: "one" },
+		];
+		for (const block of unread) assert.equal(read(block), undefined, JSON.stringify(block));
+		const unusable = [
+			null,
+			{ ...GRANT, resets_left: 0 },
+			{ ...GRANT, resets_left: "1" },
+			{ ...GRANT, resets_left: 1.5 },
+			{ ...GRANT, paused: true },
+			{ ...GRANT, paused: "no" },
+			{ ...GRANT, starts_at: "2027-01-01T00:00:00Z" },
+			{ ...GRANT, ends_at: "2026-12-29T00:00:00Z" },
+			{ ...GRANT, ends_at: "soon" },
+		];
+		for (const grant of unusable) assert.equal(of(grant), undefined, JSON.stringify(grant));
+		const cooling = { eligible: true, grants: [GRANT], cooldown_until: "2026-12-31T00:00:00Z" };
+		assert.equal(read(cooling), undefined);
+	});
+
+	it("are asked for in the plugin's own name, and kept without the ids that could use one", async (t) => {
+		const folder = await testFolder(t);
+		const oauth = { accessToken: "made-up-token" };
+		await writeFile(join(folder, ".credentials.json"), JSON.stringify({ claudeAiOauth: oauth }));
+		const ends_at = new Date(Date.now() + 60_000).toISOString();
+		const body = {
+			limits: [],
+			cedar_ember: { eligible: true, next_grant_id: GRANT.id, grants: [{ ...GRANT, ends_at }] },
+		};
+		const asked = t.mock.method(globalThis, "fetch", async () => Response.json(body)).mock;
+		const reading = await readClaudeUsage({
+			PATH: process.env.PATH,
+			PI_CLAUDE_CODE_COMMAND: await fakeClaudeCommand(folder),
+			CLAUDE_CONFIG_DIR: folder,
+		});
+		assert.equal(reading.limitResets?.available, 1);
+		assert.doesNotMatch(JSON.stringify(reading), /grant-secret/);
+		assert.equal(asked.calls.length, 1);
+		// What `fetch` was called with: the mock types none.
+		const [url, init] = asked.calls[0]?.arguments as unknown as [
+			string,
+			{ readonly headers: Record<string, string> },
+		];
+		assert.equal(url, "https://api.anthropic.com/api/oauth/usage?cedar_ember=1");
+		assert.match(init.headers["user-agent"] ?? "", /^michalvavra-pi-roam-plugins\//);
 	});
 });

@@ -2,13 +2,23 @@
 // Code's own sign-in, what `/usage` shows in Claude Code. The OAuth token goes to that endpoint only.
 
 import type { EpochMs } from "@earendil-works/pi-roam/v1";
-import type { SubscriptionReading, SubscriptionSource, UsageWindow } from "../usage/sources.ts";
+import {
+	DEFAULT_LIMIT_GROUP,
+	type LimitResets,
+	type SubscriptionReading,
+	type SubscriptionSource,
+	type UsageWindow,
+} from "../usage/sources.ts";
 import { checkClaudeCli, claudePlanName } from "./claude-cli.ts";
 import { readClaudeCredential } from "./claude-credentials.ts";
 import type { ClaudeEnvironment } from "./claude-environment.ts";
+import { ClaudeCodeProviderKind } from "./contract.ts";
 import { CLAUDE_CODE_PROVIDER_ID, CLAUDE_CODE_PROVIDER_NAME } from "./own.ts";
 
-const USAGE_URL = "https://api.anthropic.com/api/oauth/usage";
+/** With the resets its page offers a person ("cedar_ember"), which the endpoint leaves out unless asked. */
+const USAGE_URL = "https://api.anthropic.com/api/oauth/usage?cedar_ember=1";
+/** Who asks: this plugin, never Claude Code. */
+const USAGE_AGENT = "michalvavra-pi-roam-plugins/0.1.0 (claude-code-provider)";
 const USAGE_TIMEOUT_MS = 20_000;
 const FIVE_HOURS_MS = 5 * 60 * 60 * 1000;
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -33,14 +43,39 @@ export type ClaudeUsageBody = {
 	readonly seven_day?: FixedWindow;
 	readonly seven_day_sonnet?: FixedWindow;
 	readonly seven_day_opus?: FixedWindow;
+	readonly cedar_ember?: unknown;
 };
+
+/** The endpoint's block of resets, as far as it is read. Its grants' ids are not: with one a reset could be used. */
+type ReportedResets = {
+	readonly eligible?: unknown;
+	readonly cooldown_until?: unknown;
+	readonly grants?: unknown;
+} | null;
+
+/** A grant of resets. */
+type ReportedGrant = {
+	readonly resets_left?: unknown;
+	readonly starts_at?: unknown;
+	readonly ends_at?: unknown;
+	readonly paused?: unknown;
+	readonly clears?: unknown;
+} | null;
+
+/** The endpoint's words for the limits a reset clears. */
+const CLEARED_PERIODS: ReadonlyMap<string, string> = new Map([
+	["five_hour", "5h"],
+	["session", "5h"],
+	["seven_day", "7d"],
+	["weekly", "7d"],
+]);
 
 /** The fixed windows, with the ids they always had. */
 const FIXED_WINDOWS = [
-	{ field: "five_hour", id: "5h:claude", name: "Claude", period: "5h", windowMs: FIVE_HOURS_MS },
-	{ field: "seven_day", id: "7d:claude", name: "Claude", period: "7d", windowMs: WEEK_MS },
-	{ field: "seven_day_sonnet", id: "7d:sonnet", name: "Sonnet", period: "7d", windowMs: WEEK_MS },
-	{ field: "seven_day_opus", id: "7d:opus", name: "Opus", period: "7d", windowMs: WEEK_MS },
+	{ field: "five_hour", id: "5h:claude", name: "Claude", period: "5h", windowMs: FIVE_HOURS_MS, model: undefined },
+	{ field: "seven_day", id: "7d:claude", name: "Claude", period: "7d", windowMs: WEEK_MS, model: undefined },
+	{ field: "seven_day_sonnet", id: "7d:sonnet", name: "Sonnet", period: "7d", windowMs: WEEK_MS, model: "Sonnet" },
+	{ field: "seven_day_opus", id: "7d:opus", name: "Opus", period: "7d", windowMs: WEEK_MS, model: "Opus" },
 ] as const;
 
 const isUsedFigure = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
@@ -53,6 +88,13 @@ function usedFigures(used: number, resetsAt: unknown): Pick<UsageWindow, "usedPe
 		// A parsed date is epoch milliseconds: the brand is made here.
 		...(Number.isFinite(resets) ? { resetsAt: resets as EpochMs } : {}),
 	};
+}
+
+/** The models a limit of `model` alone counts, by their ids: "Fable" is `claude-fable-5-1`. No `model`: every one. */
+function countedModels(model: string | undefined): Pick<UsageWindow, "modelPrefixes"> {
+	if (model === undefined) return {};
+	const words = model.toLowerCase().match(/[a-z0-9]+/gu) ?? [];
+	return { modelPrefixes: [["claude", ...words.filter((word) => word !== "claude")].join("-")] };
 }
 
 /** The length of a limit named `kind` in `group`; an unknown one has none. */
@@ -69,9 +111,65 @@ function windowOfLimit(limit: ReportedLimit, index: number): UsageWindow | undef
 	if (!isUsedFigure(used)) return undefined;
 	const kind = typeof limit.kind === "string" ? limit.kind : "limit";
 	const group = typeof limit.group === "string" ? limit.group : "";
-	const model = limit.scope?.model?.display_name;
-	const name = typeof model === "string" && model !== "" ? model : "Claude";
-	return { id: `${kind}:${name}:${index}`, name, ...limitLength(kind, group), ...usedFigures(used, limit.resets_at) };
+	const named = limit.scope?.model?.display_name;
+	const model = typeof named === "string" && named !== "" ? named : undefined;
+	const name = model ?? "Claude";
+	return {
+		id: `${kind}:${name}:${index}`,
+		name,
+		...limitLength(kind, group),
+		...countedModels(model),
+		...usedFigures(used, limit.resets_at),
+	};
+}
+
+/** A date the endpoint gives: `null` where it gives none, `undefined` for one that can't be read. */
+function reportedTime(value: unknown): number | null | undefined {
+	if (value === undefined || value === null) return null;
+	const time = typeof value === "string" ? Date.parse(value) : Number.NaN;
+	return Number.isFinite(time) ? time : undefined;
+}
+
+/** The periods of the limits `clears` names; `undefined` where it names none, or one not known here. */
+function clearedPeriods(clears: unknown): readonly string[] | undefined {
+	const periods = (Array.isArray(clears) ? clears : [clears]).map((word) =>
+		typeof word === "string" ? CLEARED_PERIODS.get(word) : undefined,
+	);
+	if (periods.length === 0 || periods.some((period) => period === undefined)) return undefined;
+	return [...new Set(periods as string[])].sort();
+}
+
+/**
+ * The resets a person can use at `now`; `undefined`: none, or the answer doesn't clearly say. A grant that hasn't
+ * started, is over, is paused or can't be read whole doesn't count: better none than one that isn't there.
+ */
+export function parseClaudeLimitResets(body: ClaudeUsageBody, now: number): LimitResets | undefined {
+	const block = body.cedar_ember as ReportedResets | undefined;
+	if (typeof block !== "object" || block === null || block.eligible !== true) return undefined;
+	const cooldown = reportedTime(block.cooldown_until);
+	if (cooldown === undefined || (cooldown !== null && cooldown > now)) return undefined;
+	// Each grant's fields are checked as they are read.
+	const grants = Array.isArray(block.grants) ? (block.grants as ReportedGrant[]) : [];
+	const usable = grants.flatMap((grant) => {
+		const left = grant?.resets_left;
+		if (typeof left !== "number" || !Number.isInteger(left) || left <= 0) return [];
+		const [starts, ends] = [reportedTime(grant?.starts_at), reportedTime(grant?.ends_at)];
+		const isPaused = grant?.paused !== undefined && grant.paused !== null && grant.paused !== false;
+		if (isPaused || starts === undefined || ends === undefined) return [];
+		if ((starts !== null && starts > now) || (ends !== null && ends <= now)) return [];
+		return [{ left, ends, periods: clearedPeriods(grant?.clears) }];
+	});
+	const [first] = usable;
+	if (first === undefined) return undefined;
+	const expiries = usable.flatMap(({ ends }) => (ends === null ? [] : [ends]));
+	// Said only where it is true of every one of them.
+	const isAlike = usable.every(({ periods }) => periods?.join() === first.periods?.join());
+	return {
+		available: usable.reduce((sum, { left }) => sum + left, 0),
+		// The brand is made here: a parsed date is epoch milliseconds.
+		...(expiries.length > 0 ? { expiresAt: Math.min(...expiries) as EpochMs } : {}),
+		...(isAlike && first.periods !== undefined ? { periods: [...first.periods] } : {}),
+	};
 }
 
 /** The windows of the endpoint's answer: its `limits`, or the fixed windows of an answer without any. */
@@ -80,10 +178,10 @@ export function parseClaudeUsage(body: ClaudeUsageBody): UsageWindow[] {
 	const limits = Array.isArray(body.limits) ? (body.limits as (ReportedLimit | null)[]) : [];
 	const windows = limits.flatMap((limit, index) => (limit && windowOfLimit(limit, index)) ?? []);
 	if (windows.length > 0) return windows;
-	return FIXED_WINDOWS.flatMap(({ field, ...window }) => {
+	return FIXED_WINDOWS.flatMap(({ field, model, ...window }) => {
 		const reported = body[field];
 		if (!isUsedFigure(reported?.utilization)) return [];
-		return [{ ...window, ...usedFigures(reported.utilization, reported.resets_at) }];
+		return [{ ...window, ...countedModels(model), ...usedFigures(reported.utilization, reported.resets_at) }];
 	});
 }
 
@@ -104,18 +202,26 @@ export async function readClaudeUsage(env: ClaudeEnvironment, signal?: AbortSign
 			authorization: `Bearer ${credential.accessToken}`,
 			"anthropic-beta": "oauth-2025-04-20",
 			accept: "application/json",
+			"user-agent": USAGE_AGENT,
 		},
 		// The token must not follow a redirect.
 		redirect: "error",
 		signal: signal === undefined ? deadline : AbortSignal.any([deadline, signal]),
 	});
 	if (!response.ok) throw new Error(`Anthropic's usage endpoint answered ${response.status}.`);
-	// Anthropic's answer: `parseClaudeUsage` checks each field it reads.
-	const windows = parseClaudeUsage((await response.json()) as ClaudeUsageBody);
+	// Anthropic's answer: the parsers check each field they read.
+	const body = (await response.json()) as ClaudeUsageBody;
+	const windows = parseClaudeUsage(body);
+	const limitResets = parseClaudeLimitResets(body, Date.now());
 	const plan = claudePlanName(check);
 	const { account } = check;
 	// The overview is a state, and Chord sends none with an undefined field.
-	return { ...(plan === undefined ? {} : { plan }), ...(account === undefined ? {} : { account }), windows };
+	return {
+		...(plan === undefined ? {} : { plan }),
+		...(account === undefined ? {} : { account }),
+		...(limitResets === undefined ? {} : { limitResets }),
+		windows,
+	};
 }
 
 /** Claude's subscription in the usage plugin. */
@@ -124,5 +230,8 @@ export const CLAUDE_USAGE_SOURCE: SubscriptionSource = {
 	title: CLAUDE_CODE_PROVIDER_NAME,
 	manageUrl: "https://claude.ai/settings/usage",
 	billing: "subscription",
+	providerKind: ClaudeCodeProviderKind.name,
+	// Anthropic leaves out the five hours at times: that says nothing of what is left of them.
+	limitGroups: [{ key: DEFAULT_LIMIT_GROUP, periods: ["5h", "7d"] }],
 	read: (ctx) => readClaudeUsage(process.env, ctx.abortSignal),
 };

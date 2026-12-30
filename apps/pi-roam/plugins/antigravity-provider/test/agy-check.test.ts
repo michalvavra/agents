@@ -47,7 +47,14 @@ describe("a usage reading", () => {
 			account: "ann@example.com",
 			plan: "Google AI Pro",
 			windows: [
-				{ id: "Gemini:gemini-weekly", name: "Gemini", period: "7d", usedPercent: 25, windowMs: 604_800_000 },
+				{
+					id: "Gemini:gemini-weekly",
+					name: "Gemini",
+					group: "gemini",
+					period: "7d",
+					usedPercent: 25,
+					windowMs: 604_800_000,
+				},
 			],
 		});
 	});

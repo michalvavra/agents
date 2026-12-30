@@ -1,3 +1,11 @@
+## [0.4.2]
+
+### Added
+
+- Usage knows which models each of Claude's limits counts, for its model preferences: the weekly limit of a single model counts that model alone.
+- Usage shows the limit resets Anthropic has given you to use by hand, if you have any.
+- Says "Plugin" at the end of its row in the sidebar.
+
 ## [0.4.1]
 
 ### Fixed

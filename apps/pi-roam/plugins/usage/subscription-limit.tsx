@@ -47,7 +47,6 @@ export function SubscriptionLimit({
 			render={
 				<div
 					className={styles.limit}
-					data-full={used === 100 ? "" : undefined}
 					data-usage-limit={id}
 					// oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- The focus shows the row's tooltip to a keyboard
 					tabIndex={0}

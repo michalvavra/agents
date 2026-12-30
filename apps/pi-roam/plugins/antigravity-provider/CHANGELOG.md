@@ -1,3 +1,10 @@
+## [0.2.7]
+
+### Added
+
+- Usage knows which models share a limit, for its model preferences: the Gemini ones, and the Claude and GPT ones.
+- Says "Plugin" at the end of its row in the sidebar.
+
 ## [0.2.6]
 
 ### Security

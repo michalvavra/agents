@@ -4,9 +4,10 @@
 import { defineFacet } from "@earendil-works/pi-roam/v1";
 import { ModelDefinitions } from "@earendil-works/pi-roam/v1/server/providers";
 import { SubscriptionSources } from "../usage/sources.ts";
-import { readAgyUsage } from "./agy-usage.ts";
+import { AGY_LIMIT_GROUPS, readAgyUsage } from "./agy-usage.ts";
 import { ANTIGRAVITY_MODEL_DEFINITIONS, serveAntigravityCatalog } from "./antigravity-catalog.ts";
 import { serveAntigravityProvider } from "./antigravity-provider.ts";
+import { AntigravityProviderKind } from "./contract.ts";
 import { ANTIGRAVITY_PROVIDER_ID, ANTIGRAVITY_PROVIDER_NAME } from "./own.ts";
 
 export default defineFacet((host, self) => {
@@ -20,6 +21,8 @@ export default defineFacet((host, self) => {
 			title: ANTIGRAVITY_PROVIDER_NAME,
 			manageUrl: "https://one.google.com/settings",
 			billing: "subscription",
+			providerKind: AntigravityProviderKind.name,
+			limitGroups: AGY_LIMIT_GROUPS,
 			read: (ctx) => readAgyUsage(process.env, ctx.abortSignal),
 		},
 	]);
