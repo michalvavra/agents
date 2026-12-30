@@ -2,14 +2,12 @@
 
 import { Notice } from "@earendil-works/elanor-react";
 import { useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
-import { type Dispatch, type SetStateAction, useState } from "react";
 import { BillingLabel } from "./billing-label.tsx";
 import type { UsageReport } from "./contract.ts";
 import { ManageLink } from "./manage-link.tsx";
 import { messages } from "./messages.ts";
 import { QuietNote } from "./quiet-note.tsx";
 import { RefreshButton } from "./refresh-button.tsx";
-import { RefreshStatus } from "./refresh-status.tsx";
 import { SubscriptionLimit } from "./subscription-limit.tsx";
 import styles from "./subscriptions-section.module.css";
 import { useLimitResetsText } from "./use-limit-resets-text.ts";
@@ -23,29 +21,17 @@ export function SubscriptionsSection({ held }: { readonly held: UsageHeld }) {
 	const { t } = useMessages(messages);
 	const tooltip = useUsageTooltip();
 	const { snapshot } = held.data;
-	const [refreshing, setRefreshing] = useState<string>();
 	useFreshSubscriptions(snapshot, held.can.manage);
 	return (
 		<section aria-label={t("subscriptions")}>
 			{snapshot.reports.length === 0 ? (
 				<QuietNote>{t("noSources")}</QuietNote>
 			) : (
-				<>
-					<div className={styles.limits}>
-						{snapshot.reports.map((report) => (
-							<Subscription
-								key={report.id}
-								manage={held.can.manage}
-								onRefreshing={setRefreshing}
-								report={report}
-								tooltip={tooltip}
-							/>
-						))}
-					</div>
-					<div className={styles.status} data-usage-status="">
-						<RefreshStatus refreshing={refreshing} reports={snapshot.reports} />
-					</div>
-				</>
+				<div className={styles.limits}>
+					{snapshot.reports.map((report) => (
+						<Subscription key={report.id} manage={held.can.manage} report={report} tooltip={tooltip} />
+					))}
+				</div>
 			)}
 			<UsageTooltip handle={tooltip} />
 		</section>
@@ -56,13 +42,10 @@ export function SubscriptionsSection({ held }: { readonly held: UsageHeld }) {
 function Subscription({
 	report,
 	manage,
-	onRefreshing,
 	tooltip,
 }: {
 	readonly report: UsageReport;
 	readonly manage: UsageHeld["can"]["manage"];
-	/** Told its id while a person's refresh of it runs, and `undefined` or another's id after. */
-	readonly onRefreshing: Dispatch<SetStateAction<string | undefined>>;
 	readonly tooltip: UsageTooltipHandle;
 }) {
 	const { t, locale } = useMessages(messages);
@@ -72,12 +55,6 @@ function Subscription({
 	// All it can say is a sentence: there is nothing to read again.
 	const isNoteAlone = note !== undefined && windows.length === 0 && credit === undefined && report.error === undefined;
 	const error = report.error ?? action.error;
-	const refresh = async (may: NonNullable<typeof manage>) => {
-		onRefreshing(id);
-		await action.run((ctx) => may.refresh({ source: id }, ctx));
-		// Another one may have been asked for meanwhile.
-		onRefreshing((current) => (current === id ? undefined : current));
-	};
 	const when = new Date(checkedAt).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" });
 	return (
 		<section aria-label={title} className={styles.provider} data-usage-report={id}>
@@ -92,7 +69,11 @@ function Subscription({
 				<RefreshButton
 					at={checkedAt}
 					label={t("refreshOne", title)}
-					onRefresh={isNoteAlone ? undefined : manage && (() => void refresh(manage))}
+					onRefresh={
+						isNoteAlone
+							? undefined
+							: manage && (() => void action.run((ctx) => manage.refresh({ source: id }, ctx)))
+					}
 					pending={action.pending}
 				/>
 				{manageUrl === undefined ? null : <ManageLink href={manageUrl} label={t("manageOne", title)} />}

@@ -61,12 +61,6 @@
 	grid-column: -2 / -1;
 }
 
-/* As high as its line from the start, so that nothing moves when it first says something. */
-.status {
-	min-block-size: 1lh;
-	margin-block-start: var(--semantic-dimension-space-gap-large);
-}
-
 /* What a provider says across its columns: a notice, words in place of limits. */
 .wide {
 	grid-column: 1 / -1;

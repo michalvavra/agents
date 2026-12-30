@@ -45,32 +45,6 @@ describe("a subscription", () => {
 		assert.equal(manage.getAttribute("target"), "_blank");
 	});
 
-	it("says which one is being refreshed, and then which one was last and when", async () => {
-		const page = await componentPage({ as: "owner" });
-		const answer = Promise.withResolvers<void>();
-		const held = (acmeAt: number) => {
-			const reports = [
-				{ ...RADIUS, checkedAt: (now - 150 * 60_000) as EpochMs },
-				{ ...ACME, checkedAt: acmeAt as EpochMs },
-				// Read last, but it has no figure to be new.
-				{ ...ACME, id: "note", title: "Noted", windows: [], note: "It has no figures." },
-			];
-			return {
-				...heldUsage(reports, []),
-				can: { manage: { refresh: (args: object) => ("source" in args ? answer.promise : Promise.resolve()) } },
-			} as unknown as ReturnType<typeof heldUsage>;
-		};
-		page.render(<SubscriptionsSection held={held(now - 300 * 60_000)} />);
-		const says = (text: string) =>
-			waitFor(() => assert.equal(document.querySelector("[data-usage-status]")?.textContent, text));
-		await says("Radius refreshed · 2h");
-		await page.user.click(page.screen.getByRole("button", { name: "Refresh Acme" }));
-		await says("Refreshing Acme…");
-		page.render(<SubscriptionsSection held={held(Date.now())} />);
-		answer.resolve();
-		await says("Acme refreshed · now");
-	});
-
 	it("says how it is paid for in a small label, and in full to a pointer, the focus, a finger and a screen reader", async () => {
 		const page = await componentPage({ as: "owner" });
 		page.render(<SubscriptionsSection held={heldUsage([RADIUS, { ...ACME, plan: "Pro" }])} />);

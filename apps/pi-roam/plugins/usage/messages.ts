@@ -18,8 +18,6 @@ export const messages = usagePlugin.messages({
 		refresh: "Refresh",
 		refreshOne: (provider: string) => `Refresh ${provider}`,
 		updated: "Updated",
-		refreshing: (provider: string) => `Refreshing ${provider}…`,
-		refreshed: (provider: string) => `${provider} refreshed`,
 		manageOne: (provider: string) => `Manage ${provider}`,
 		noSources: "No subscriptions yet. Sign in to Radius or add a provider that reports its limits.",
 		noLimits: "No limits reported",
