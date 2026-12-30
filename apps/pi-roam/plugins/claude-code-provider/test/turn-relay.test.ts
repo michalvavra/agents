@@ -4,9 +4,10 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import * as http from "node:http";
-import type { AddressInfo } from "node:net";
+import { type AddressInfo, connect } from "node:net";
 import { describe, it, type TestContext } from "node:test";
 import { ClaudeTurnRelay, describeRelayFailure } from "../turn-relay.ts";
+import { LEAKED_SECRET } from "./claude-fixture.ts";
 
 const USAGE = { input_tokens: 2, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
 const START = { type: "message_start", message: { id: "m1", role: "assistant", content: [], usage: USAGE } };
@@ -38,6 +39,16 @@ async function relayTo(t: TestContext, body: string) {
 		return response.status;
 	};
 	return { relay, address, ask, requests };
+}
+
+/** What the server at `address` answers to `requestLine`, sent as it is; empty when it only hangs up. */
+async function rawAnswer(address: string, requestLine: string): Promise<string> {
+	const socket = connect(Number(new URL(address).port), "127.0.0.1");
+	socket.setTimeout(10_000, () => socket.destroy(new Error("the relay didn't answer")));
+	socket.write(`${requestLine}\r\nHost: localhost\r\nConnection: close\r\n\r\n`);
+	let answer = "";
+	for await (const chunk of socket.setEncoding("utf8")) answer += chunk;
+	return answer;
 }
 
 const WHOLE_ANSWER = sse(
@@ -97,6 +108,31 @@ describe("the turn relay", () => {
 		assert.equal(await ask("{}", { origin: "https://example.com" }), 404);
 		assert.equal((await fetch(new URL("/v1/messages", address), { method: "POST", body: "{}" })).status, 404);
 		assert.deepEqual([requests.length, turn.used, turn.denied], [0, false, 0]);
+	});
+
+	it("refuses a malformed request, and is there for the next one", async (t) => {
+		const { relay, address, ask } = await relayTo(t, WHOLE_ANSWER);
+		const turn = relay.beginTurn();
+		// Any program on this machine can send these, without knowing the path.
+		assert.match(await rawAnswer(address, "GET http://[invalid HTTP/1.1"), /^HTTP\/1\.1 400 /u);
+		assert.match(await rawAnswer(address, "POST //[ HTTP/1.1"), /^HTTP\/1\.1 400 /u);
+		assert.deepEqual([turn.used, turn.denied], [false, 0]);
+		assert.equal(await ask("{}"), 200);
+	});
+
+	it("drops a request it fails at in any other way, and is there for the next one", async (t) => {
+		const { relay, address, ask } = await relayTo(t, WHOLE_ANSWER);
+		relay.beginTurn();
+		const reported = t.mock.method(console, "error", () => {});
+		const failing = t.mock.method(http.ServerResponse.prototype, "writeHead", () => {
+			throw new Error(`surprise ${LEAKED_SECRET}`);
+		});
+		assert.equal(await rawAnswer(address, "GET / HTTP/1.1"), "");
+		failing.mock.restore();
+		assert.equal(reported.mock.callCount(), 1);
+		const [line] = reported.mock.calls[0]!.arguments;
+		assert.match(String(line), /claude-code-provider: the relay failed at a request: .*surprise <redacted>/u);
+		assert.equal(await ask("{}"), 200);
 	});
 
 	it("tells the error within an otherwise successful stream", async (t) => {

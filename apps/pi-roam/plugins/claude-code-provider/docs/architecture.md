@@ -56,4 +56,6 @@ Replayed answers name the model that gave them. Claude Code drops signed thinkin
 
 ## Errors
 
+What Claude Code or Anthropic says is redacted before it is shown, logged or stored (`shared/secret-redaction.ts` of the repository), and only then cut to length.
+
 Claude Code's own retries are off, so Pi's are the only ones, and Pi decides by the error's words. `turn-outcome.ts` makes them. Its table of tests holds each wording together with whether Pi retries it.

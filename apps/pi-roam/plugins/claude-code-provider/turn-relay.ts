@@ -8,6 +8,8 @@ import { once } from "node:events";
 import * as http from "node:http";
 import * as https from "node:https";
 import type { AddressInfo } from "node:net";
+import { reportError } from "@earendil-works/pi-roam/v1";
+import { redactedErrorText } from "../../shared/secret-redaction.ts";
 import { AnthropicCapture } from "./anthropic-capture.ts";
 import type { AnthropicStreamEvent } from "./native-protocol.ts";
 
@@ -152,7 +154,13 @@ export class ClaudeTurnRelay {
 	constructor(upstream: string) {
 		this.#upstream = checkedUpstream(upstream);
 		this.#server = http.createServer((request, response) => {
-			const handling = this.#handle(request, response).finally(() => this.#active.delete(handling));
+			const handling = this.#handle(request, response)
+				.catch((error: unknown) => {
+					// Any program on this machine may send a request: a surprise in one costs that request, not the worker.
+					response.destroy();
+					reportError("claude-code-provider: the relay failed at a request", redactedErrorText(error));
+				})
+				.finally(() => this.#active.delete(handling));
 			this.#active.add(handling);
 		});
 	}
@@ -202,7 +210,12 @@ export class ClaudeTurnRelay {
 	}
 
 	async #handle(request: http.IncomingMessage, response: http.ServerResponse): Promise<void> {
-		const url = new URL(request.url ?? "/", "http://127.0.0.1");
+		// `null` for an address that is none, which Node hands on as it came.
+		const url = URL.parse(request.url ?? "/", "http://127.0.0.1");
+		if (url === null) {
+			response.writeHead(400).end();
+			return;
+		}
 		// A page in a browser sends an origin; Claude Code doesn't.
 		if (request.method !== "POST" || url.pathname !== `${this.#path}/v1/messages` || request.headers.origin) {
 			response.writeHead(404).end();

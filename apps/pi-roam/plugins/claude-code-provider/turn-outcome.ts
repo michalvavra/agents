@@ -4,6 +4,7 @@
 // without checking pi-ai's `isRetryableAssistantError`.
 
 import { type ClaudeRateLimit, describeUsageCreditsRejection, usageCreditsChargeError } from "./claude-billing.ts";
+import { redactedEnd, redactedErrorText, redactedStart } from "../../shared/secret-redaction.ts";
 import type { NativeMessage, NativeResult, NativeUsage } from "./native-protocol.ts";
 
 /** What became of the turn's request to Anthropic. */
@@ -59,7 +60,7 @@ function relayedProblem(relayed: Extract<RelayedAnswer, { kind: "used" }>): stri
 		`capture ${complete ? "complete" : "incomplete"}`,
 		...(failure ? [`relay failure ${failure}`] : []),
 		...(denied > 0 ? [`native retries denied ${denied}`] : []),
-		...(errorText ? [`upstream said: ${errorText.slice(0, 500)}`] : []),
+		...(errorText ? [`upstream said: ${redactedStart(errorText, 500)}`] : []),
 	].join(", ");
 	// Without a word from Anthropic, the stream just broke off.
 	if (status === 200 && !complete && !errorText) {
@@ -84,7 +85,7 @@ export function turnOutcomeOf(turn: FinishedTurn): TurnOutcome {
 	// Claude Code prints an error as an answer, which isn't taken for one: its text says more than "incomplete".
 	if (message === undefined && nativeError) return failed(`Claude Code API error: ${nativeError}`);
 	if (message === undefined || (relayed.kind === "unused" && !turn.sawMessageStop)) {
-		const said = stderr.trim().slice(-500);
+		const said = redactedEnd(stderr.trim(), 500);
 		return failed(
 			`Incomplete Claude Code response: assistant, message_stop and one result required${said ? ` (${said})` : ""}`,
 		);
@@ -109,9 +110,12 @@ export function turnOutcomeOf(turn: FinishedTurn): TurnOutcome {
 	return { kind: "answered", message, usage };
 }
 
-/** An error's text as a session stores it: usage credit refusals explained, a full context named as pi-ai knows it. */
+/**
+ * An error's text as a session stores it: without secrets, usage credit refusals explained, a full context named as
+ * pi-ai knows it. The words added stand first, where no redaction reaches them.
+ */
 export function describeTurnError(error: unknown): string {
-	const message = error instanceof Error ? error.message : String(error);
+	const message = redactedErrorText(error);
 	const usageCredits = describeUsageCreditsRejection(message);
 	if (usageCredits !== undefined) return usageCredits;
 	if (/prompt is too long|context(?:_| )length|context window exceeded|too many input tokens/iu.test(message)) {

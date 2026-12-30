@@ -41,7 +41,8 @@ export class ClaudeProcessPool {
 	readonly #loggedIn = new Map<string, { readonly command: string; readonly until: number }>();
 	/** One change of the sessions' processes at a time. */
 	#queue: Promise<unknown> = Promise.resolve();
-	#closed = false;
+	/** Aborted once the pool closes, with the error of the turns that end or can't start then. */
+	readonly #closed = new AbortController();
 
 	/** A pool whose processes list Pi's tools with the script at `inertMcpPath` (`inert-mcp.mjs`). */
 	constructor(inertMcpPath: string) {
@@ -83,9 +84,9 @@ export class ClaudeProcessPool {
 		});
 	}
 
-	/** Ends every process, a turn's too, which then fails in words Pi retries; no turn starts after it. */
+	/** Ends every process, a turn's too, and a login check under way: those turns fail in words Pi retries. None starts later. */
 	async close(): Promise<void> {
-		this.#closed = true;
+		this.#closed.abort(new Error(PROCESS_CLOSED_ERROR));
 		await this.#exclusive(async () => {
 			await Promise.all([...this.#open].map((process) => this.#discard(process)));
 		});
@@ -101,7 +102,9 @@ export class ClaudeProcessPool {
 
 	/** The process for `input`: its session's, when that can continue, else a new one. */
 	async #take(input: ClaudeTurnInput, plan: ClaudeLaunchPlan): Promise<TakenProcess> {
-		if (this.#closed) throw new Error(PROCESS_CLOSED_ERROR);
+		// Each step after a wait looks at it again: a turn nobody waits for, or a closed pool, starts nothing.
+		const stopped = AbortSignal.any([...(input.signal ? [input.signal] : []), this.#closed.signal]);
+		stopped.throwIfAborted();
 		const { sessionId } = input;
 		const own = sessionId === undefined ? undefined : this.#sessions.get(sessionId);
 		if (own !== undefined && !own.busy) {
@@ -110,12 +113,13 @@ export class ClaudeProcessPool {
 				return { process: own, continuation: true, warmFor: sessionId };
 			}
 			await this.#discard(own);
+			stopped.throwIfAborted();
 		}
 		// First: without a login, no warm process has to make room.
-		const command = await this.#loggedInCommand({ ...process.env, ...input.env }, input.signal);
+		const command = await this.#loggedInCommand({ ...process.env, ...input.env }, stopped);
 		// Beside a busy process of its session, a request gets one that ends with it: two can't share a conversation.
 		const mayStay = sessionId !== undefined && !this.#sessions.has(sessionId) && (await this.#makeRoom());
-		const started = await ClaudeProcess.start(command, plan, input, this.#inertMcpPath);
+		const started = await ClaudeProcess.start(command, plan, input, this.#inertMcpPath, stopped);
 		this.#open.add(started);
 		if (mayStay) this.#sessions.set(sessionId, started);
 		return { process: started, continuation: false, warmFor: mayStay ? sessionId : undefined };
@@ -133,8 +137,8 @@ export class ClaudeProcessPool {
 		return this.#sessions.size < MAX_WARM_PROCESSES;
 	}
 
-	/** The command `env` selects, logged in. Throws what to do when it isn't. */
-	async #loggedInCommand(env: ClaudeEnvironment, signal: AbortSignal | undefined): Promise<string> {
+	/** The command `env` selects, logged in. Throws what to do when it isn't, and the reason of `stopped`. */
+	async #loggedInCommand(env: ClaudeEnvironment, stopped: AbortSignal): Promise<string> {
 		const selected = claudeCommandEnvironment(env);
 		const key = JSON.stringify([
 			configuredClaudeCommand(selected),
@@ -146,7 +150,8 @@ export class ClaudeProcessPool {
 		const known = this.#loggedIn.get(key);
 		if (known !== undefined && known.until > Date.now()) return known.command;
 		this.#loggedIn.delete(key);
-		const check = await checkClaudeCli(selected, signal);
+		const check = await checkClaudeCli(selected, stopped);
+		stopped.throwIfAborted();
 		switch (check.kind) {
 			case "missing":
 				throw new Error(CLAUDE_INSTALL_HINT);

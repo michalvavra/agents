@@ -1,9 +1,11 @@
 // What the tests share: the fake CLI as this system starts it, a folder and a pool that end with their test, pi-ai's
 // Anthropic models as the server passes them in, and frames written short.
 
+import { once } from "node:events";
+import { existsSync, watch } from "node:fs";
 import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { getBuiltinModels } from "@earendil-works/pi-ai/providers/all";
@@ -38,6 +40,19 @@ export function setTestEnvironment(t: TestContext, values: Record<string, string
 		}
 	});
 }
+
+/** Waits until file `path` exists. */
+export async function fileMade(path: string): Promise<void> {
+	const watcher = watch(dirname(path));
+	try {
+		while (!existsSync(path)) await once(watcher, "change");
+	} finally {
+		watcher.close();
+	}
+}
+
+/** A secret as a failing CLI may print it: long, so that a cut to length can fall into it. */
+export const LEAKED_SECRET = `sk-ant-oat01-${"s3cr3t".repeat(20)}`;
 
 /** The fake CLI's command. Windows can't start a script by its first line, so there it is a `.cmd` in `folder`. */
 export async function fakeClaudeCommand(folder: string): Promise<string> {

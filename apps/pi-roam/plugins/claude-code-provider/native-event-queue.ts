@@ -3,6 +3,7 @@
 
 import { once } from "node:events";
 import { createInterface } from "node:readline";
+import { redactedStart } from "../../shared/secret-redaction.ts";
 import type { NativeOutputEvent } from "./native-protocol.ts";
 
 /** How much of a line that is no event an error quotes. */
@@ -71,7 +72,8 @@ function parseNativeEvent(line: string): NativeOutputEvent {
 	try {
 		// The official CLI's documented output format.
 		return JSON.parse(line) as NativeOutputEvent;
-	} catch (error) {
-		throw new Error(`Invalid Claude Code stream-json output: ${line.slice(0, QUOTED_LINE_CHARS)}`, { cause: error });
+	} catch {
+		// Without the parser's error as its cause: that one quotes the line too, as it is.
+		throw new Error(`Invalid Claude Code stream-json output: ${redactedStart(line, QUOTED_LINE_CHARS)}`);
 	}
 }

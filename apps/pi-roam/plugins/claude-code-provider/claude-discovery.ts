@@ -4,6 +4,7 @@
 import { once } from "node:events";
 import { createInterface } from "node:readline";
 import { killCliProcessTree, spawnCliProcess } from "../../shared/cli-process.ts";
+import { appendForRedaction, redactedEnd } from "../../shared/secret-redaction.ts";
 import { CLAUDE_INSTALL_HINT, claudePowerShell, findClaudeCommand } from "./claude-cli.ts";
 import { type ClaudeEnvironment, claudeDiscoveryEnvironment } from "./claude-environment.ts";
 import { type ClaudeCatalogRow, claudeCatalogRowOf } from "./claude-models.ts";
@@ -107,7 +108,7 @@ export async function discoverClaudeCatalog(
 	child.once("exit", () => killCliProcessTree(child, { afterExit: true }));
 	let stderr = "";
 	child.stderr?.setEncoding("utf8").on("data", (chunk: string) => {
-		stderr = (stderr + chunk).slice(-QUOTED_STDERR_CHARS);
+		stderr = appendForRedaction(stderr, chunk);
 	});
 	// A process that ended early closes its input; its exit says why.
 	child.stdin?.on("error", () => {});
@@ -123,7 +124,7 @@ export async function discoverClaudeCatalog(
 		signal?.throwIfAborted();
 		if (deadline.aborted) throw new Error("Claude Code model discovery timed out");
 		if (code !== 0) {
-			const said = stderr.trim();
+			const said = redactedEnd(stderr.trim(), QUOTED_STDERR_CHARS);
 			throw new Error(`Claude Code model discovery failed${said === "" ? "" : `: ${said}`}`);
 		}
 		if (rows === undefined || rows.length === 0) throw new Error("Claude Code returned no selectable models");

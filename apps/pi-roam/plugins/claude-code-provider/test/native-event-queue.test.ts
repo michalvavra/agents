@@ -3,7 +3,9 @@
 import assert from "node:assert/strict";
 import { PassThrough } from "node:stream";
 import { describe, it } from "node:test";
+import { inspect } from "node:util";
 import { NativeEventQueue } from "../native-event-queue.ts";
+import { LEAKED_SECRET } from "./claude-fixture.ts";
 
 const FOREVER_MS = 60_000;
 
@@ -27,6 +29,17 @@ describe("the native event queue", () => {
 		assert.deepEqual(await queue.next(undefined, FOREVER_MS), { type: "result" });
 		await assert.rejects(queue.next(undefined, FOREVER_MS), {
 			message: "Invalid Claude Code stream-json output: not json",
+		});
+	});
+
+	it("quotes no secret of such a line, in its cause neither", async () => {
+		const output = new PassThrough();
+		const queue = new NativeEventQueue(output);
+		output.end(`${"x ".repeat(100)}${LEAKED_SECRET} end\n`);
+		await assert.rejects(queue.next(undefined, FOREVER_MS), (error: Error) => {
+			assert.doesNotMatch(inspect(error), /s3cr3t/u);
+			assert.match(error.message, /x <redacted> end$/u);
+			return true;
 		});
 	});
 

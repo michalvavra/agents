@@ -6,6 +6,7 @@ import { describe, it } from "node:test";
 import { type AssistantMessage, isRetryableAssistantError } from "@earendil-works/pi-ai";
 import type { NativeMessage, NativeResult } from "../native-protocol.ts";
 import { describeTurnError, type FinishedTurn, type RelayedAnswer, turnOutcomeOf } from "../turn-outcome.ts";
+import { LEAKED_SECRET } from "./claude-fixture.ts";
 
 const USAGE = { input_tokens: 3, output_tokens: 1 };
 const SUCCESS: NativeResult = { type: "result", subtype: "success", is_error: false };
@@ -173,6 +174,33 @@ describe("a finished turn", () => {
 			assert.equal(isRetryableAssistantError(failed), retried);
 		});
 	}
+
+	it("stores no secret of any error, and is retried or not as without one", () => {
+		const secret = `x-api-key: ${LEAKED_SECRET}`;
+		const filler = "x ".repeat(230);
+		for (const [given, retried] of [
+			[turn({ relayed: relayed({ ...cutOff, status: 529, errorText: `${filler}${secret}` }) }), true],
+			[turn({ relayed: relayed({ ...cutOff, status: undefined, upstreamFailed: true, failure: secret }) }), true],
+			[turn({ relayed: relayed({ ...cutOff, status: 400, errorText: `${filler}${secret}` }) }), false],
+			// Cut first, this one would be too short to know it by.
+			[
+				turn({
+					relayed: relayed({ ...cutOff, status: 400, errorText: `${"x ".repeat(245)}ya29.${"s3cr3t".repeat(9)}` }),
+				}),
+				false,
+			],
+			[turn({ printed: undefined, nativeError: `${secret} overloaded` }), true],
+			[turn({ sawMessageStop: false, stderr: `${secret} ${filler}` }), false],
+			[turn({ printed: undefined, nativeError: `${secret} is out of extra usage, 429 overloaded` }), false],
+		] as const) {
+			const outcome = turnOutcomeOf(given);
+			assert.equal(outcome.kind, "failed");
+			const errorMessage = describeTurnError(outcome.kind === "failed" ? outcome.error : undefined);
+			assert.doesNotMatch(errorMessage, /s3cr|sk-ant/u);
+			const failed = { role: "assistant", stopReason: "error", errorMessage } as AssistantMessage;
+			assert.equal(isRetryableAssistantError(failed), retried, errorMessage);
+		}
+	});
 
 	it("names a full context as pi-ai knows it, and leaves other errors as they are", () => {
 		assert.equal(

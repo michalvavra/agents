@@ -22,6 +22,7 @@ import { ModelCatalog, ModelId, ModelsRefreshedAt } from "@earendil-works/pi-roa
 import { loadProvider, ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { ModelRows, modelDefinition, modelInfo, modelRows } from "@earendil-works/pi-roam/v1/server/providers";
 import type { JsonCacheFile } from "../../shared/json-cache-file.ts";
+import { redactedErrorText } from "../../shared/secret-redaction.ts";
 import {
 	CLAUDE_INSTALL_HINT,
 	CLAUDE_LOGIN_HINT,
@@ -265,8 +266,9 @@ class ClaudeCatalogRefresh {
 			this.#show({ kind: "listed", models: claudeModelsOfRows(rows, anthropic), at });
 			return DONE;
 		} catch (error) {
-			const text = error instanceof Error ? error.message : String(error);
-			const reason = deadline.aborted ? `Claude Code didn't answer in ${REFRESH_DEADLINE_MS / 1000} s` : text;
+			const reason = deadline.aborted
+				? `Claude Code didn't answer in ${REFRESH_DEADLINE_MS / 1000} s`
+				: redactedErrorText(error);
 			this.#show({ kind: "failed", reason });
 			return { kind: "failed", reason };
 		}

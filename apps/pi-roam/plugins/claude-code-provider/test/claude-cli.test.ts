@@ -5,7 +5,7 @@ import { chmod, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { type ClaudeCliCheck, checkClaudeCli, claudePlanName, readClaudeVersion } from "../claude-cli.ts";
-import { fakeClaudeCommand, testFolder } from "./claude-fixture.ts";
+import { fakeClaudeCommand, LEAKED_SECRET, testFolder } from "./claude-fixture.ts";
 
 describe("the Claude Code CLI's check", () => {
 	it("reads the CLI's path, account, plan and version, without an inherited API key", async (t) => {
@@ -51,6 +51,20 @@ describe("the Claude Code CLI's check", () => {
 			command,
 			detail: `${failure} (exit 0): unexpected auth status output: not-json-at-all`,
 		});
+	});
+
+	it("quotes no secret the CLI printed, also where the quote is cut", async (t) => {
+		const command = await fakeClaudeCommand(await testFolder(t));
+		const checkWith = (env: Record<string, string>) =>
+			checkClaudeCli({ ...process.env, PI_CLAUDE_CODE_COMMAND: command, ...env });
+		const filler = "x ".repeat(230);
+		for (const name of ["FAKE_STATUS", "FAKE_STATUS_ERROR"]) {
+			const check = await checkWith({ [name]: `login ${LEAKED_SECRET} ${filler}` });
+			assert.equal(check.kind, "unreadable");
+			const detail = check.kind === "unreadable" ? check.detail : "";
+			assert.doesNotMatch(detail, /s3cr3t/u, name);
+			assert.match(detail, /login <redacted> x x/u, name);
+		}
 	});
 
 	it("says a command that can't start is unreadable, and one that isn't there missing", async (t) => {

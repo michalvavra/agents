@@ -6,7 +6,7 @@ import { chmod, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, it, type TestContext } from "node:test";
 import { discoverClaudeCatalog } from "../claude-discovery.ts";
-import { fakeClaudeCommand, testFolder } from "./claude-fixture.ts";
+import { fakeClaudeCommand, LEAKED_SECRET, testFolder } from "./claude-fixture.ts";
 
 const PRIVACY_FLAGS = [
 	"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
@@ -61,6 +61,15 @@ describe("model discovery", () => {
 	it("says why it failed, in the CLI's words", async (t) => {
 		await assert.rejects(discover(t, { FAKE_DISCOVERY: "fail" }), {
 			message: "Claude Code model discovery failed: network down",
+		});
+	});
+
+	it("quotes no secret the CLI printed, also where the quote is cut", async (t) => {
+		const said = `token ${LEAKED_SECRET} ${"x ".repeat(230)}`;
+		await assert.rejects(discover(t, { FAKE_DISCOVERY: "fail", FAKE_STDERR: said }), (error: Error) => {
+			assert.doesNotMatch(error.message, /s3cr3t/u);
+			assert.match(error.message, /^Claude Code model discovery failed: token <redacted> x x/u);
+			return true;
 		});
 	});
 

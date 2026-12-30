@@ -3,18 +3,24 @@
 // process log per process started says which process answered.
 
 import assert from "node:assert/strict";
+import childProcess from "node:child_process";
+import { once } from "node:events";
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import type * as http from "node:http";
+import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { describe, it, type TestContext } from "node:test";
 import { type AssistantMessage, isRetryableAssistantError } from "@earendil-works/pi-ai";
 import { checkClaudeCli } from "../claude-cli.ts";
-import type { ClaudeTurnInput } from "../claude-process.ts";
+import { ClaudeProcess, type ClaudeTurnInput } from "../claude-process.ts";
 import {
 	answeredFrame,
 	assistantFrame,
 	fakeClaudeCommand,
 	fakeTurn,
+	fileMade,
+	LEAKED_SECRET,
 	testFolder,
 	testPool,
 	userFrame,
@@ -58,7 +64,7 @@ async function fakePool(t: TestContext, upstreamUrl?: string, answer: AnthropicA
 		return pool.run(fakeTurn(command, frames, { cwd: folder, ...rest, env: { ...expected, ...env } }));
 	};
 	const started = async () => (await readFile(log, "utf8")).trim().split("\n").length;
-	return { pool, ask, started, command, requests: anthropic.requests };
+	return { pool, ask, started, log, folder, command, requests: anthropic.requests };
 }
 
 /** What a turn fails with when its process is closed under it. */
@@ -217,6 +223,45 @@ describe("the Claude Code process pool", () => {
 		assert.deepEqual([requests.length, await started(), pool.warmCount], [2, 1, 0]);
 	});
 
+	it("doesn't wait for a slow login check when it closes, and starts nothing after it", async (t) => {
+		const { ask, pool, log, folder } = await fakePool(t);
+		const gate = join(folder, "gate");
+		const asked = ask([userFrame("one")], { env: { FAKE_STATUS_GATE: gate } });
+		const failed = assert.rejects(asked, { message: PROCESS_CLOSED });
+		// Never opened: only the end of the check itself lets the pool close.
+		await fileMade(`${gate}.waiting`);
+		const closing = pool.close();
+		const late = AbortSignal.timeout(10_000);
+		await Promise.race([closing, once(late, "abort").then(() => assert.fail("still waiting for the check"))]);
+		await failed;
+		assert.equal(existsSync(log), false, "no process was started");
+	});
+
+	it("starts nothing for a turn that is stopped, or a pool that closes, while a warm process makes room", async (t) => {
+		for (const stopped of ["turn", "pool"]) {
+			const { ask, pool } = await fakePool(t);
+			for (const sessionId of ["first", "second"]) await ask([userFrame("one")], { sessionId });
+			const stop = new AbortController();
+			const reason = new Error("stopped by the person");
+			// The login is known by now, so the first wait is the one for the process that goes.
+			const close = ClaudeProcess.prototype.close;
+			const mocked = t.mock.method(ClaudeProcess.prototype, "close", function (this: ClaudeProcess) {
+				if (stopped === "turn") stop.abort(reason);
+				else void pool.close();
+				return close.call(this);
+			});
+			// Counted at its start: one that is ended at once leaves no line in the log.
+			const spawned = t.mock.method(childProcess, "spawn");
+			syncBuiltinESMExports();
+			const asked = ask([userFrame("one")], { sessionId: "third", signal: stop.signal });
+			await assert.rejects(asked, stopped === "turn" ? reason : { message: PROCESS_CLOSED });
+			mocked.mock.restore();
+			spawned.mock.restore();
+			syncBuiltinESMExports();
+			assert.equal(spawned.mock.callCount(), 0, stopped);
+		}
+	});
+
 	it("ends a session's warm process alone, then every one, and takes no turn once closed", async (t) => {
 		const { ask, pool } = await fakePool(t);
 		for (const sessionId of ["first", "second"]) await ask([userFrame("one")], { sessionId });
@@ -287,6 +332,19 @@ describe("the Claude Code process pool", () => {
 		await assert.rejects(ask([userFrame("one")], { env: { PI_CLAUDE_CODE_COMMAND: `${command}-missing` } }), {
 			message: /^Claude Code is not installed\./u,
 		});
+	});
+
+	it("quotes no secret of what an ended process said", async (t) => {
+		const { ask } = await fakePool(t);
+		const said = `token ${LEAKED_SECRET} ${"x ".repeat(230)}`;
+		await assert.rejects(
+			ask([userFrame("one")], { env: { FAKE_TURN: "exit", FAKE_STDERR: said } }),
+			(error: Error) => {
+				assert.doesNotMatch(error.message, /s3cr3t/u);
+				assert.match(error.message, /\(exit 9: token <redacted> x x/u);
+				return true;
+			},
+		);
 	});
 
 	it("doesn't wait for a process Claude Code left behind", async (t) => {

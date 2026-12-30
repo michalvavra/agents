@@ -10,6 +10,8 @@
 // FAKE_* variables choose what it does:
 //   FAKE_STATUS         what `auth status` prints; a signed-in subscription by default
 //   FAKE_STATUS_ERROR   `auth status` prints this to stderr and exits with 3 instead
+//   FAKE_STATUS_GATE    `auth status` makes `<file>.waiting`, then answers once `<file>` exists
+//   FAKE_STDERR         what a failing probe or turn says, instead of its own words
 //   FAKE_DISCOVERY      "fail": the catalog probe exits with 1; "silent": it never answers
 //   FAKE_GATE           the probe makes `<file>.waiting`, then answers once `<file>` exists
 //   FAKE_ENV_LOG        where the probe writes its environment
@@ -45,10 +47,17 @@ async function fileMade(path) {
 	}
 }
 
+/** Says that it waits for file `gate`, then waits until that exists. */
+async function gateOpened(gate) {
+	const made = fileMade(gate);
+	writeFileSync(`${gate}.waiting`, "");
+	await made;
+}
+
 async function answerDiscovery() {
 	if (env.FAKE_ENV_LOG) writeFileSync(env.FAKE_ENV_LOG, JSON.stringify(env));
 	if (env.FAKE_DISCOVERY === "fail") {
-		console.error("network down");
+		console.error(env.FAKE_STDERR ?? "network down");
 		process.exit(1);
 	}
 	let initialized = false;
@@ -62,9 +71,7 @@ async function answerDiscovery() {
 		assert.equal(frame.request.subtype, "initialize");
 		initialized = true;
 		if (env.FAKE_GATE) {
-			const made = fileMade(env.FAKE_GATE);
-			writeFileSync(`${env.FAKE_GATE}.waiting`, "");
-			await made;
+			await gateOpened(env.FAKE_GATE);
 		}
 		if (env.FAKE_DISCOVERY === "silent") await new Promise((resolve) => setTimeout(resolve, 60_000));
 		// The real one serves its newest models only with its feature flags on.
@@ -303,7 +310,7 @@ async function answerTurns() {
 				spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "inherit" }).unref();
 			// falls through
 			case "exit":
-				console.error("out of memory");
+				console.error(env.FAKE_STDERR ?? "out of memory");
 				process.exit(9);
 				break;
 			case "nativeError":
@@ -341,6 +348,7 @@ async function answerTurns() {
 if (args[0] === "--version") {
 	console.log("2.1.358 (Claude Code)");
 } else if (args[0] === "auth" && args[1] === "status") {
+	if (env.FAKE_STATUS_GATE) await gateOpened(env.FAKE_STATUS_GATE);
 	if (env.FAKE_STATUS_ERROR) {
 		console.error(env.FAKE_STATUS_ERROR);
 		process.exit(3);

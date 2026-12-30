@@ -2,10 +2,9 @@
 // provider, and what is this one's: its definitions, what a worker gets, and a refresh nobody's leaving stops.
 
 import assert from "node:assert/strict";
-import { once } from "node:events";
-import { existsSync, watch } from "node:fs";
+import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { describe, it, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
@@ -30,7 +29,7 @@ import { ClaudeCodeProviderKind } from "../contract.ts";
 import { messages } from "../messages.ts";
 import { claudeCodeProviderPlugin } from "../plugin.ts";
 import claudeServer from "../server.ts";
-import { fakeClaudeCommand, setTestEnvironment, testFolder } from "./claude-fixture.ts";
+import { fakeClaudeCommand, fileMade, setTestEnvironment, testFolder } from "./claude-fixture.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const SESSION = ids.session("s1");
@@ -75,16 +74,6 @@ async function claudeProviderServer(t: TestContext, env: Record<string, string> 
 	const provider = await server.thingIn(server.pi, "Claude Code");
 	await server.role(server.pi, provider, { kind: "person", person: maker.person }, "admin");
 	return { ...server, folder, command, maker, provider };
-}
-
-/** Waits until file `path` exists. */
-async function fileMade(path: string): Promise<void> {
-	const watcher = watch(dirname(path));
-	try {
-		while (!existsSync(path)) await once(watcher, "change");
-	} finally {
-		watcher.close();
-	}
 }
 
 type ProviderServer = Awaited<ReturnType<typeof claudeProviderServer>>;

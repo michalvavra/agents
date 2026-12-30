@@ -8,6 +8,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { killCliProcessTree, spawnCliProcess } from "../../shared/cli-process.ts";
+import { appendForRedaction, redactedEnd } from "../../shared/secret-redaction.ts";
 import { type ClaudeRateLimit, usageCreditsAllowed } from "./claude-billing.ts";
 import { claudePowerShell, configuredClaudeCommand } from "./claude-cli.ts";
 import { type ClaudeEnvironment, claudeTurnEnvironment } from "./claude-environment.ts";
@@ -39,8 +40,6 @@ export const PROCESS_CLOSED_ERROR = "Claude Code connection closed: its process 
 const DEFAULT_TIMEOUT_MS = 180_000;
 
 const ANTHROPIC_URL = "https://api.anthropic.com";
-
-const STDERR_TAIL_CHARS = 65_536;
 
 /** One request of Pi's. */
 export type ClaudeTurnInput = {
@@ -234,7 +233,7 @@ export class ClaudeProcess {
 		// `start` pipes all three streams.
 		this.#events = new NativeEventQueue(child.stdout!);
 		child.stderr?.setEncoding("utf8").on("data", (chunk: string) => {
-			this.#stderr = (this.#stderr + chunk).slice(-STDERR_TAIL_CHARS);
+			this.#stderr = appendForRedaction(this.#stderr, chunk);
 		});
 		// A process that ended closes its input; its exit says why.
 		child.stdin?.on("error", () => {});
@@ -242,12 +241,16 @@ export class ClaudeProcess {
 		child.once("exit", () => killCliProcessTree(child, { afterExit: true }));
 	}
 
-	/** Starts `command` by `plan` for `input`, its tools listed by the script at `inertMcpPath`. */
+	/**
+	 * Starts `command` by `plan` for `input`, its tools listed by the script at `inertMcpPath`. Once `stopped` aborts
+	 * before that, nothing is started: it rejects with the signal's reason.
+	 */
 	static async start(
 		command: string,
 		plan: ClaudeLaunchPlan,
 		input: ClaudeTurnInput,
 		inertMcpPath: string,
+		stopped: AbortSignal,
 	): Promise<ClaudeProcess> {
 		const folder = await mkdtemp(join(tmpdir(), "pi-claude-code-"));
 		let relay: ClaudeTurnRelay | undefined;
@@ -267,6 +270,7 @@ export class ClaudeProcess {
 			// as Bun would. Node ignores it.
 			const pi = { command: process.execPath, args: [inertMcpPath, tools], env: { BUN_BE_BUN: "1" } };
 			const args = launchArguments(input.model, { system, settings }, { mcpServers: { pi } });
+			stopped.throwIfAborted();
 			const child = spawnCliProcess(command, args, {
 				// Claude Code tells the model this folder, so it is Pi's, not the one with the files above.
 				cwd: plan.cwd,
@@ -459,7 +463,7 @@ export class ClaudeProcess {
 		const exit = await this.#exit;
 		if (exit.kind === "notStarted") throw exit.error;
 		if (exit.signal !== null) throw new Error(`Claude Code exited from signal ${exit.signal}`);
-		const said = this.#stderr.trim().slice(-500);
+		const said = redactedEnd(this.#stderr.trim(), 500);
 		throw new Error(`${ended} (exit ${exit.code ?? "unknown"}${said ? `: ${said}` : ""})`);
 	}
 

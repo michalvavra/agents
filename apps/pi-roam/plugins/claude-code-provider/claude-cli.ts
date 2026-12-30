@@ -5,6 +5,7 @@ import { constants } from "node:fs";
 import { access } from "node:fs/promises";
 import { delimiter, extname, isAbsolute, join, resolve } from "node:path";
 import { type CliCommandResult, runCliCommand } from "../../shared/cli-process.ts";
+import { redactedEnd, redactedErrorText } from "../../shared/secret-redaction.ts";
 import { type ClaudeEnvironment, claudeCommandEnvironment, claudeEnvValue } from "./claude-environment.ts";
 import { CLAUDE_COMMAND_ENV, CLAUDE_POWERSHELL_ENV } from "./own.ts";
 
@@ -100,8 +101,9 @@ function parseAuthStatus(stdout: string): Readonly<Record<string, unknown>> | un
 }
 
 function outputTail(text: string): string {
-	const trimmed = text.trim();
-	return trimmed.length > QUOTED_OUTPUT_CHARS ? `...${trimmed.slice(-QUOTED_OUTPUT_CHARS)}` : trimmed;
+	// Everyone let in on the provider reads this. One more than is quoted says whether something was cut off.
+	const tail = redactedEnd(text.trim(), QUOTED_OUTPUT_CHARS + 1);
+	return tail.length > QUOTED_OUTPUT_CHARS ? `...${tail.slice(1)}` : tail;
 }
 
 /** Why `result`, which held no status, is no answer. */
@@ -123,8 +125,7 @@ export async function checkClaudeCli(env: ClaudeEnvironment, signal?: AbortSigna
 		result = await runClaudeCommand(command, ["auth", "status"], env, signal);
 	} catch (error) {
 		if (signal?.aborted) throw error;
-		const reason = error instanceof Error ? error.message : String(error);
-		return { kind: "unreadable", command, detail: `Claude Code status check failed: ${reason}` };
+		return { kind: "unreadable", command, detail: `Claude Code status check failed: ${redactedErrorText(error)}` };
 	}
 	// Claude Code answers a logout as JSON too, sometimes with a failing exit code: only the JSON counts.
 	const status = parseAuthStatus(result.stdout);

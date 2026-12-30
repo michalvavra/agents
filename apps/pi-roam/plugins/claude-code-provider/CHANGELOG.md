@@ -1,3 +1,11 @@
+## [0.4.1]
+
+### Fixed
+
+- Another program on this machine could end a session's work with one malformed request to the plugin's local address, without knowing its secret part. Such a request is now refused.
+- Keys, tokens and passwords are taken out of what Claude Code or Anthropic says when something fails. Until now they could appear in Settings, in logs and in the errors a conversation keeps. An unknown kind of secret can still get through.
+- Turning the plugin off or applying an update no longer waits up to 20 seconds for a slow login check, and starts no Claude Code process just to end it.
+
 ## [0.4.0]
 
 ### Fixed
