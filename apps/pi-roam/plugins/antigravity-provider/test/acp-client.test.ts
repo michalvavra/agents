@@ -7,7 +7,7 @@ import { describe, it, type TestContext } from "node:test";
 import { AcpClient, readConfigOptions } from "../acp-client.ts";
 import { agyEnvironment } from "../agy-cli.ts";
 import { makeAgyHome } from "../agy-home.ts";
-import { caseFolder, FAKE_AGY } from "./agy-test-run.ts";
+import { caseFolder, eventually, FAKE_AGY } from "./agy-test-run.ts";
 
 function clientOf(t: TestContext, mode: string) {
 	const home = makeAgyHome();
@@ -38,6 +38,21 @@ describe("an ACP client", () => {
 		const failing = assert.rejects(client.prompt(sessionId, []), /connection closed/);
 		await Promise.all([client.close(), client.close(), failing]);
 		assert.equal(client.usable, false);
+	});
+
+	it("ends a helper agy leaves behind, and fails the prompt although the helper holds the pipes", async (t) => {
+		const { client, logText } = clientOf(t, "helper");
+		await client.initialize();
+		const { sessionId } = await client.newSession();
+		await assert.rejects(client.prompt(sessionId, []), /ACP exited \(code=3/);
+		const helper = Number(/"helper":(\d+)/.exec(logText())?.[1]);
+		await eventually(() => {
+			try {
+				return !process.kill(helper, 0);
+			} catch {
+				return true;
+			}
+		});
 	});
 
 	it("fails when the program can't start, and still closes", async (t) => {

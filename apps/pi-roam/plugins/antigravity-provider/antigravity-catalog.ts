@@ -4,7 +4,6 @@
 // Until the first check ends, the models are the ones saved from the last list (saved-models.ts): Pi drops a model from a
 // session as soon as it isn't listed, and with it the turn that waits for it.
 
-import path from "node:path";
 import {
 	BACKGROUND_CONTEXT,
 	type Context,
@@ -29,6 +28,7 @@ import {
 	modelInfo,
 	modelRows,
 } from "@earendil-works/pi-roam/v1/server/providers";
+import type { JsonCacheFile } from "../../shared/json-cache-file.ts";
 import { type AgyCheck, checkAgyCli } from "./agy-check.ts";
 import { findAgyCommand } from "./agy-cli.ts";
 import { type AgyModel, agyModelDefinition } from "./agy-models.ts";
@@ -36,7 +36,7 @@ import { AntigravityCliStatus, AntigravityProviderKind } from "./contract.ts";
 import { definedFields } from "./defined-fields.ts";
 import { messages } from "./messages.ts";
 import { antigravityProviderPlugin } from "./plugin.ts";
-import { type SavedAgyModels, SavedModelsFile } from "./saved-models.ts";
+import { type SavedAgyModels, savedModelsFile } from "./saved-models.ts";
 
 /** How long the listed models stand before the CLI is asked again. */
 const CATALOG_REFRESH_MS = 4 * 60 * 60 * 1000;
@@ -126,7 +126,7 @@ export type AskAgy = (ended: AbortSignal) => Promise<AgyCheck>;
 type CatalogStateCell = Pick<Writable<CatalogState>, "value" | "set">;
 
 /** The part of the saved models the checks use. */
-type SavedModels = Pick<SavedModelsFile, "write" | "remove">;
+type SavedModels = Pick<JsonCacheFile<SavedAgyModels>, "write" | "remove">;
 
 /** The checks of one catalog object. */
 export class CatalogChecks {
@@ -202,11 +202,6 @@ export class CatalogChecks {
 	}
 }
 
-/** Where the last list is saved. */
-function savedModelsIn(cacheDir: string): SavedModelsFile {
-	return new SavedModelsFile(path.join(cacheDir, antigravityProviderPlugin.id("catalog")));
-}
-
 /** The error of a refresh whose check didn't list the models for `reason`. */
 function catalogRefreshError(reason: string): PluginError {
 	const code = antigravityProviderPlugin.id("refresh-failed");
@@ -220,7 +215,7 @@ export function serveAntigravityCatalog(host: FacetHost<PiRoamPrincipal>): void 
 	host.serve(AntigravityCatalog, (_params, self) => {
 		const state = self.writable<CatalogState>(UNCHECKED_CATALOG);
 		const runtime = self.registry(ServerRuntime);
-		const saved = savedModelsIn(runtime.value.cacheDir);
+		const saved = savedModelsFile(runtime.value.cacheDir);
 		const checks = new CatalogChecks(state, (ended) => checkAgyCli({ env: process.env, signal: ended }), saved);
 		self.open(
 			async (ctx) => {

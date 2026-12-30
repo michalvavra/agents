@@ -5,8 +5,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { ids } from "@earendil-works/pi-roam/v1/testing";
-import { SavedModelsFile } from "../saved-models.ts";
+import { savedModelsFile } from "../saved-models.ts";
 import { caseFolder } from "./agy-test-run.ts";
+
+/** Its place in the cache folder: another would lose the list at the update. */
+const FOLDER = "michalvavra.antigravity-provider.catalog";
 
 const LIST = {
 	models: [{ id: "gemini-x", name: "Gemini X", levels: ["low", "high"] as ("low" | "high")[] }],
@@ -15,8 +18,9 @@ const LIST = {
 
 describe("the saved models", () => {
 	it("are read as they were written, and gone once removed", async (t) => {
-		const folder = path.join(caseFolder(t), "catalog");
-		const saved = new SavedModelsFile(folder);
+		const cacheDir = caseFolder(t);
+		const folder = path.join(cacheDir, FOLDER);
+		const saved = savedModelsFile(cacheDir);
 		assert.equal(await saved.read(), undefined);
 		await saved.remove();
 		await saved.write(LIST);
@@ -27,10 +31,11 @@ describe("the saved models", () => {
 	});
 
 	it("count as none when the file is no list of models", async (t) => {
-		const folder = caseFolder(t);
-		const saved = new SavedModelsFile(folder);
+		const cacheDir = caseFolder(t);
+		const saved = savedModelsFile(cacheDir);
+		await saved.write(LIST);
 		for (const text of ["{", "[]", '{"models":[],"refreshedAt":5}', '{"models":[{"id":"a"}],"refreshedAt":5}']) {
-			fs.writeFileSync(path.join(folder, "models.json"), text);
+			fs.writeFileSync(path.join(cacheDir, FOLDER, "models.json"), text);
 			assert.equal(await saved.read(), undefined, text);
 		}
 	});

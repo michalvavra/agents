@@ -82,6 +82,8 @@ export class AcpClient {
 			stdio: ["pipe", "pipe", "pipe"],
 		});
 		this.#child = child;
+		// A helper agy left behind goes with it. Before `close`, which waits for the pipes such a helper may hold.
+		child.once("exit", () => killCliProcessTree(child, { afterExit: true }));
 		this.#rpc = new JsonRpcSession({
 			send: (line) => {
 				if (child.stdin?.writable) child.stdin.write(`${line}\n`);

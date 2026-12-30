@@ -3,6 +3,7 @@
 // `FAKE_AGY` picks what it does otherwise, as `<mode>` or `<mode>:<how often>`; what it was asked goes to
 // `FAKE_AGY_LOG`, a JSON value per line.
 
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
@@ -146,6 +147,12 @@ function serveAcp() {
 		if (method !== "session/prompt") return;
 		log({ prompt: params.prompt });
 		if (mode === "hang") return;
+		if (mode === "helper") {
+			// It holds agy's pipes and outlives it.
+			const helper = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "inherit" });
+			log({ helper: helper.pid });
+			process.exit(3);
+		}
 		if (mode === "crash") fail("Bearer abcdef0123456789 panic");
 		const stopReason = await answerPrompt();
 		const counts = mode === "uncounted" ? {} : { usage: { inputTokens: 210, outputTokens: 20 } };
