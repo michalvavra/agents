@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context, sessionOf, until } from "@earendil-works/pi-roam/v1";
 import { SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { ids, owner, testServer, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
+import { UNNEEDED_BUILT_INS } from "../../../shared/unneeded-built-ins.ts";
 import { type AntigravityProviderId, AntigravityProviderKind } from "../contract.ts";
 import { eventually, FAKE_AGY } from "./agy-test-run.ts";
 
@@ -46,7 +47,7 @@ export function setCaseEnv(t: TestContext, env: Readonly<Record<string, string>>
 export async function providerServer(t: TestContext, mode = "") {
 	setCaseEnv(t, { PI_ANTIGRAVITY_COMMAND: FAKE_AGY, FAKE_AGY: mode });
 	const repository = copyPluginRepository();
-	const server = await testServer({ plugins: [repository] }, context);
+	const server = await testServer({ plugins: [repository], leaveOut: UNNEEDED_BUILT_INS }, context);
 	t.after(async () => {
 		await server.close(context);
 		fs.rmSync(repository, { recursive: true, force: true });
