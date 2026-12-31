@@ -1,9 +1,17 @@
-// What the Settings cases do on their server, in the test's process: find the connection, and finish a sign-in as
-// Microsoft's page would.
+// What the Settings cases do on their server, in the test's process: find the connection, add and remove accounts past the
+// page, and finish a sign-in as Microsoft's page would.
 
-import { BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1";
-import { OneThing } from "@earendil-works/pi-roam/v1/server";
-import { caseServer, within } from "@earendil-works/pi-roam/v1/testing";
+import assert from "node:assert/strict";
+import {
+	BACKGROUND_CONTEXT as context,
+	type Ctx,
+	type PiRoamPrincipal,
+	until,
+	withTicks,
+	type WithTicks,
+} from "@earendil-works/pi-roam/v1";
+import { OneThing, Things } from "@earendil-works/pi-roam/v1/server";
+import { caseServer, owner, within } from "@earendil-works/pi-roam/v1/testing";
 import { AccountStore } from "../account-store.ts";
 import { Microsoft365Kind } from "../contract.ts";
 import { secretSignInStore } from "../sign-in-store.ts";
@@ -25,9 +33,32 @@ export async function addAccount(thing: string, email: string, clientId: string,
 }
 
 /** Removes an account past the page. */
-export async function removeAccount(thing: string, email: string): Promise<void> {
-	await caseServer().host.root(async (ctx) => {
-		await (await ctx.get(AccountStore, {})).remove({ thing: idOfCase(thing), email }, ctx);
+export async function removeAccount(email: string): Promise<void> {
+	await managing(async (manage, ctx) => {
+		await manage.removeAccount({ email }, ctx);
+	});
+}
+
+/** Removes every account past the page, which also ends a sign-in still waiting. */
+export async function removeAccounts(): Promise<void> {
+	await managing(async (manage, ctx) => {
+		const accounts = await until(manage.accounts, () => true, within("the accounts", ctx));
+		for (const { email } of accounts) await manage.removeAccount({ email }, ctx);
+	});
+}
+
+type ManagedConnection = WithTicks<(typeof Microsoft365Kind)["contract"], ["manage"]>;
+
+/** Runs `act` as the owner, on the connection as another page of theirs holds it. */
+async function managing(act: (manage: ManagedConnection, ctx: Ctx<PiRoamPrincipal>) => Promise<void>): Promise<void> {
+	const server = caseServer();
+	const thing = idOfCase(await connectionId());
+	const workspace = await server.host.root(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx), context);
+	const client = await server.client(await owner(server, context), context);
+	await client.root(async (ctx) => {
+		const manage = withTicks(await ctx.get(Microsoft365Kind.contract, { workspace, thing }), "manage");
+		assert.ok(manage);
+		await act(manage, ctx);
 	}, context);
 }
 

@@ -3,12 +3,12 @@
 // roam-test: server shared/page-server.ts
 
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { afterEach, describe, it } from "node:test";
 import { type ComponentPage, componentPage } from "@earendil-works/pi-roam/v1/testing/component";
 import { useThing } from "@earendil-works/pi-roam/v1/web";
 import { ConnectionSettings } from "../connection-settings.tsx";
 import { type Microsoft365Id, Microsoft365Kind } from "../contract.ts";
-import { addAccount, connectionId, finishSignIn, removeAccount } from "./connection-settings.node.ts";
+import { addAccount, connectionId, finishSignIn, removeAccount, removeAccounts } from "./connection-settings.node.ts";
 
 const ANN = "ann@example.com";
 const LEO = "leo@example.com";
@@ -58,6 +58,9 @@ async function rowSaying(page: ComponentPage, email: string, text: string | RegE
 }
 
 describe("ConnectionSettings", () => {
+	// Without them the server is as it was, so that the next case can have it.
+	afterEach(removeAccounts);
+
 	it("starts empty, and adds an account with common for no tenant", async () => {
 		const { page, show, press, type, sent } = await openSettings();
 		await show();
@@ -156,12 +159,15 @@ describe("ConnectionSettings", () => {
 		await rowSaying(page, ANN, "Signed in");
 	});
 
-	it("asks before it removes an account", async () => {
+	it("shows a reader the accounts and nothing to press, and asks others before it removes one", async () => {
 		const { page, thing, show, press, sent } = await openSettings();
 		await addAccount(thing, ANN, APP, "common");
 		await finishSignIn(thing, ANN, APP, "common");
-		await show();
+		await show(true);
 		await rowSaying(page, ANN, "Signed in");
+		await page.loaded();
+		assert.equal(page.screen.queryAllByRole("button").length, 0);
+		await show();
 		await press(`Remove ${ANN}`);
 		await page.screen.findByText(/its sign-in is deleted/);
 		assert.deepEqual(sent("removeAccount"), []);
@@ -176,13 +182,13 @@ describe("ConnectionSettings", () => {
 		await show();
 		await press(`Edit ${ANN}`);
 		await page.screen.findByText("Edit account");
-		await removeAccount(thing, ANN);
+		await removeAccount(ANN);
 		await page.screen.findByText("No accounts yet.");
 		await page.loaded();
 		assert.ok(page.screen.queryByText("Edit account") === null);
 	});
 
-	it("lets a row act while another row's call is out, and shows a sign-in done elsewhere by itself", async () => {
+	it("lets a row act while another row's call is out, says its refusal there, and shows a sign-in done elsewhere by itself", async () => {
 		const { page, thing, show, press, sent } = await openSettings();
 		await addAccount(thing, ANN, APP, "common");
 		await addAccount(thing, LEO, OTHER_APP, "example.com");
@@ -194,7 +200,11 @@ describe("ConnectionSettings", () => {
 		await held.made;
 		const signIn = await page.screen.findByRole("button", { name: "Sign in" });
 		assert.equal(signIn.matches(":disabled, [aria-disabled=true]"), false, "the other row is free");
+		page.calls.refuse(Microsoft365Kind, "startSignIn", new Error("Port 53134 is in use."));
 		await page.user.click(signIn);
+		const alert = await page.screen.findByRole("alert");
+		assert.equal(alert.closest("[data-microsoft-365-account]")?.getAttribute("data-microsoft-365-account"), LEO);
+		await press("Sign in");
 		const link = await page.screen.findByRole("link", { name: "Continue at Microsoft" });
 		const address = new URL(link.getAttribute("href") ?? "");
 		assert.equal(
@@ -205,32 +215,11 @@ describe("ConnectionSettings", () => {
 			["client_id", "login_hint", "redirect_uri"].map((name) => address.searchParams.get(name)),
 			[OTHER_APP, LEO, "http://localhost:53134/callback"],
 		);
-		assert.deepEqual(sent("startSignIn"), [{ email: LEO }]);
+		assert.deepEqual(sent("startSignIn"), [{ email: LEO }, { email: LEO }], "the refused one and this one");
 		await finishSignIn(thing, LEO, OTHER_APP, "example.com");
 		await rowSaying(page, LEO, "Signed in");
 		assert.ok(page.screen.queryByRole("link", { name: "Continue at Microsoft" }) === null);
 		held.release();
 		await rowSaying(page, ANN, "Signed out");
-	});
-
-	it("says a row's refusal in that row", async () => {
-		const { page, thing, show, press } = await openSettings();
-		await addAccount(thing, ANN, APP, "common");
-		await show();
-		await rowSaying(page, ANN, "Signed out");
-		page.calls.refuse(Microsoft365Kind, "startSignIn", new Error("Port 53134 is in use."));
-		await press("Sign in");
-		const alert = await page.screen.findByRole("alert");
-		assert.equal(alert.closest("[data-microsoft-365-account]")?.getAttribute("data-microsoft-365-account"), ANN);
-	});
-
-	it("shows the accounts and nothing to press where it is read only", async () => {
-		const { page, thing, show } = await openSettings();
-		await addAccount(thing, ANN, APP, "common");
-		await finishSignIn(thing, ANN, APP, "common");
-		await show(true);
-		await rowSaying(page, ANN, "Signed in");
-		await page.loaded();
-		assert.equal(page.screen.queryAllByRole("button").length, 0);
 	});
 });
