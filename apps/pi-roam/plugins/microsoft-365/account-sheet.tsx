@@ -14,7 +14,7 @@ import {
 import { SettingsDetailSheet } from "@earendil-works/pi-roam/v1/web/things";
 import { useState } from "react";
 import { parseClientId, parseTenant, TENANT_DEFAULT } from "./account-fields.ts";
-import type { ManagedConnection } from "./account-row.tsx";
+import type { ManagedConnection } from "./connection-settings.tsx";
 import type { ConfiguredAccount } from "./contract.ts";
 import { isEmailAddress } from "./email-address.ts";
 import { messages } from "./messages.ts";
