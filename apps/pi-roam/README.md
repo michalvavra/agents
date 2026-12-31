@@ -13,7 +13,7 @@ Run `pnpm install` in the repository, then add this folder (`apps/pi-roam`) on P
 
 ## Develop
 
-Needs Node 26.15.1 or newer. In this folder:
+In this folder:
 
 ```bash
 pnpm run check       # types, Pi Roam's rules, and a build of every plugin

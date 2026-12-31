@@ -33,8 +33,6 @@ ln -sf "$PWD/AGENTS.md" ~/.fx/AGENTS.md          # fx
 
 ## Development
 
-Needs Node 26.15.1 or newer.
-
 ```bash
 pnpm run check    # lint, format, types and plugin builds
 pnpm test

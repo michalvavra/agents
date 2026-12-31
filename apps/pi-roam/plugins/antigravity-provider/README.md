@@ -36,7 +36,7 @@ The provider contributes Antigravity's usage to the [Usage](../usage/README.md) 
 
 ## Develop
 
-In `apps/pi-roam`, with Node 26.15.1 or newer:
+In `apps/pi-roam`:
 
 ```sh
 pnpm exec oxlint plugins/antigravity-provider

@@ -118,7 +118,7 @@ Both `usage` and `refresh`, and the suggestions, tell of limit resets. No tool u
 
 ## Develop
 
-In the package's folder (`apps/pi-roam`), with Node 26.15.1 or newer:
+In the package's folder (`apps/pi-roam`):
 
 ```sh
 pnpm run check
