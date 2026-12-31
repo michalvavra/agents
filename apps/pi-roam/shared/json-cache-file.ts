@@ -3,11 +3,14 @@
 
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
+import { checkValue, type Schema, type Static } from "@earendil-works/pi-roam/v1";
 
-/** One such file. Its owner writes and removes one at a time. */
+/** One such file. Writes and removals run one at a time, in the order they were asked for. */
 export class JsonCacheFile<T> {
 	readonly #path: string;
 	readonly #parse: (stored: unknown) => T | undefined;
+	/** The last change asked for; settled once it and those before it are done, whether they failed or not. */
+	#lastChange: Promise<void> = Promise.resolve();
 
 	/** The file at `path`; `parse` answers the value in what was stored, `undefined` when it is none. */
 	constructor(path: string, parse: (stored: unknown) => T | undefined) {
@@ -25,15 +28,34 @@ export class JsonCacheFile<T> {
 	}
 
 	/** Writes `value`, whole: a reader never sees half of it. Makes the folder, for this user alone. */
-	async write(value: T): Promise<void> {
-		await mkdir(dirname(this.#path), { recursive: true, mode: 0o700 });
-		const next = `${this.#path}.next`;
-		await writeFile(next, JSON.stringify(value), { mode: 0o600 });
-		await rename(next, this.#path);
+	write(value: T): Promise<void> {
+		return this.#change(async () => {
+			await mkdir(dirname(this.#path), { recursive: true, mode: 0o700 });
+			const next = `${this.#path}.next`;
+			try {
+				await writeFile(next, JSON.stringify(value), { mode: 0o600 });
+				await rename(next, this.#path);
+			} finally {
+				await rm(next, { force: true });
+			}
+		});
 	}
 
 	/** Forgets the value. */
-	async remove(): Promise<void> {
-		await rm(this.#path, { force: true });
+	remove(): Promise<void> {
+		return this.#change(() => rm(this.#path, { force: true }));
 	}
+
+	#change(change: () => Promise<void>): Promise<void> {
+		const changed = this.#lastChange.then(change);
+		// The caller gets the failure; the next change must run anyway.
+		this.#lastChange = changed.catch(() => {});
+		return changed;
+	}
+}
+
+/** A `parse` for `JsonCacheFile`: answers what was stored when it is of `schema`, else `undefined`. */
+export function storedAs<S extends Schema>(schema: S): (stored: unknown) => Static<S> | undefined {
+	// `checkValue` answers what is wrong with it, so nothing proves the shape to TypeScript.
+	return (stored) => (checkValue(schema, stored) === undefined ? (stored as Static<S>) : undefined);
 }
