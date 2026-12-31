@@ -42,20 +42,67 @@ export type RewrittenRequest = {
 /** The Anthropic beta that takes an effort on a system message. */
 const EFFORT_MARKERS_BETA = "mid-conversation-output-config-2026-07-01";
 
-/** Whether `block` is Claude Code's note after an image it made smaller, which maps coordinates to the original. */
-function isImageScaleNote(block: unknown): boolean {
-	return isWireBlock(block) && typeof block.text === "string" && /^\[Image: original \d+x\d+/u.test(block.text);
+/**
+ * Claude Code's request `body` with Pi's `history`; see the file's head. What isn't Pi's is only ever added at the end,
+ * and stays there in later requests: Anthropic drops thinking once anything before it changed. An effort marked on a
+ * message outranks the request's own, and Claude Code marks one of its own choice.
+ */
+export function rewriteTurnRequest(body: Buffer, history: TurnRequestHistory): RewrittenRequest {
+	const { frames, initialSystemMessages, precedingSystemMessages = [], systemInjections, effort } = history;
+	// Claude Code's own request; its messages are checked against Pi's history below.
+	const payload = JSON.parse(body.toString("utf8")) as {
+		messages?: WireMessage[];
+		system?: unknown;
+		output_config?: { effort?: string };
+	};
+	const received = payload.messages ?? [];
+	// A prompt that looks like a slash command ("/tmp/x.jpg ...") arrives as a plain string.
+	const first = received[0];
+	if (first?.role !== "user" || !(typeof first.content === "string" || Array.isArray(first.content))) {
+		throw new Error("Claude Code request is missing its initial user message");
+	}
+	restoreUserContent(received, frames);
+	const { conversation, sent } = systemMessagesOf(received, history);
+	// Without thinking no effort may be marked. The conversation keeps its marks for when it thinks again.
+	const sendable = (messages: readonly WireMessage[]) =>
+		structuredClone(effort === undefined ? messages.flatMap(withoutEffort) : [...messages]);
+	const messages = [
+		...withSystemMessages(
+			[first, ...sendable(sent.initial), ...conversation],
+			systemInjections ?? [],
+			precedingSystemMessages.map((earlier) => sendable(earlier ?? [])),
+		),
+		...sendable(sent.preceding),
+	];
+	if (systemInjections !== undefined) markSystemPromptEnd(payload.system);
+	if (initialSystemMessages !== undefined || systemInjections !== undefined) markConversationBreakpoints(messages);
+	return {
+		body: Buffer.from(JSON.stringify({ ...payload, messages })),
+		betas: messages.some(hasEffort) ? [EFFORT_MARKERS_BETA] : [],
+		systemMessages: sent,
+		effort: effort && (lastEffortIn(messages) ?? payload.output_config?.effort),
+	};
 }
 
-/** Whether `block` is Claude Code's note in place of an image it took out to stay under its limits. */
-function isMediaRemovedNote(block: unknown): boolean {
-	return (
-		isWireBlock(block) && typeof block.text === "string" && block.text.startsWith("[media removed: request limit.")
-	);
-}
-
-function countImages(blocks: readonly unknown[]): number {
-	return blocks.filter((block) => isWireBlock(block) && block.type === "image").length;
+/** Puts Pi's content back into every user message, in place. */
+function restoreUserContent(messages: readonly WireMessage[], frames: readonly NativeFrame[]): void {
+	const canonical = frames.filter(({ type }) => type === "user");
+	const native = messages.filter(({ role }) => role === "user");
+	if (native.length !== canonical.length) {
+		throw new Error(
+			`Claude Code request has ${native.length} user messages where Pi's history has ${canonical.length}`,
+		);
+	}
+	for (const [index, frame] of canonical.entries()) {
+		const message = native[index]!;
+		const wire = contentBlocks(message.content);
+		const content = alignCanonicalBlocks(frame.message.content, wire, `user message ${index}`);
+		// Claude Code may have marked a block that just went: its breakpoint moves to the message's end.
+		const marked = wire.findLast((block) => isWireBlock(block) && block.cache_control);
+		const last = content.at(-1);
+		if (isWireBlock(marked) && isWireBlock(last)) last.cache_control = structuredClone(marked.cache_control);
+		message.content = content;
+	}
 }
 
 /**
@@ -108,31 +155,60 @@ function alignCanonicalBlocks(canonical: readonly unknown[], wire: readonly unkn
 	return output;
 }
 
+function countImages(blocks: readonly unknown[]): number {
+	return blocks.filter((block) => isWireBlock(block) && block.type === "image").length;
+}
+
+/** Whether `block` is Claude Code's note in place of an image it took out to stay under its limits. */
+function isMediaRemovedNote(block: unknown): boolean {
+	return (
+		isWireBlock(block) && typeof block.text === "string" && block.text.startsWith("[media removed: request limit.")
+	);
+}
+
+/** Whether `block` is Claude Code's note after an image it made smaller, which maps coordinates to the original. */
+function isImageScaleNote(block: unknown): boolean {
+	return isWireBlock(block) && typeof block.text === "string" && /^\[Image: original \d+x\d+/u.test(block.text);
+}
+
 /** A message's content as blocks. */
 function contentBlocks(content: unknown): unknown[] {
 	if (Array.isArray(content)) return content;
 	return typeof content === "string" ? [{ type: "text", text: content }] : [];
 }
 
-/** Puts Pi's content back into every user message, in place. */
-function restoreUserContent(messages: readonly WireMessage[], frames: readonly NativeFrame[]): void {
-	const canonical = frames.filter(({ type }) => type === "user");
-	const native = messages.filter(({ role }) => role === "user");
-	if (native.length !== canonical.length) {
-		throw new Error(
-			`Claude Code request has ${native.length} user messages where Pi's history has ${canonical.length}`,
-		);
+/**
+ * What of the request `received` isn't Pi's: the system messages it is to have, and the `conversation` after the first
+ * ones without Claude Code's own. Whatever an earlier request had stays as it was: only a new date and a new effort are
+ * added, at the end.
+ */
+function systemMessagesOf(
+	received: readonly WireMessage[],
+	{ frames, initialSystemMessages, precedingSystemMessages = [], effort }: TurnRequestHistory,
+): { readonly conversation: WireMessage[]; readonly sent: SentSystemMessages } {
+	const leadingEnd = leadingSystemEnd(received);
+	const own = received.slice(1, leadingEnd);
+	const isMarked = effort?.isMarked || [...(initialSystemMessages ?? []), ...received].some(hasEffort);
+	// Between tool calls the turn keeps its effort: a new one waits for the next message. It is still marked when the
+	// history lost it (a compaction), or when another model began the turn.
+	const kept = hasNewInput(frames) ? undefined : effort?.before;
+	const level = isMarked ? (kept ?? effort?.level) : undefined;
+	const initial =
+		initialSystemMessages ?? (level === undefined ? own.flatMap(withoutEffort) : withInitialEffort(own, level));
+
+	const leadingText = initial.map(messageText).join("\n");
+	const { conversation, newestDate } = withoutLaterReminders(
+		received.slice(leadingEnd),
+		leadingText,
+		precedingSystemMessages,
+	);
+	const sentBefore = [...initial, ...precedingSystemMessages.flatMap((earlier) => earlier ?? [])];
+	const preceding: WireMessage[] = [];
+	if (newestDate !== undefined && newestDate !== lastDateIn(sentBefore)) {
+		preceding.push({ role: "system", content: newestDate });
 	}
-	for (const [index, frame] of canonical.entries()) {
-		const message = native[index]!;
-		const wire = contentBlocks(message.content);
-		const content = alignCanonicalBlocks(frame.message.content, wire, `user message ${index}`);
-		// Claude Code may have marked a block that just went: its breakpoint moves to the message's end.
-		const marked = wire.findLast((block) => isWireBlock(block) && block.cache_control);
-		const last = content.at(-1);
-		if (isWireBlock(marked) && isWireBlock(last)) last.cache_control = structuredClone(marked.cache_control);
-		message.content = content;
-	}
+	if (level !== undefined && level !== lastEffortIn(sentBefore)) preceding.push(effortMarker(level));
+	return { conversation, sent: { initial, preceding } };
 }
 
 /** Where the system messages right after the first user message end. */
@@ -141,28 +217,37 @@ function leadingSystemEnd(messages: readonly WireMessage[]): number {
 	return end < 0 ? messages.length : end;
 }
 
-function messageText({ content }: WireMessage): string {
-	return contentBlocks(content)
-		.map((block) => (isWireBlock(block) && typeof block.text === "string" ? block.text : ""))
-		.join("");
+function hasEffort({ output_config }: WireMessage): boolean {
+	return output_config !== undefined;
 }
 
-/** The text of a block that is only Claude Code's date reminder. */
-function dateReminderText(block: unknown): string | undefined {
-	const text = isWireBlock(block) && block.type === "text" && typeof block.text === "string" ? block.text.trim() : "";
-	return /^Today's date is \d{4}-\d{2}-\d{2}\.$/u.test(text) ? text : undefined;
+/** Whether the frame to answer says something new; one of tool results alone goes on with the turn before it. */
+function hasNewInput(frames: readonly NativeFrame[]): boolean {
+	return frames.at(-1)?.message.content.some((block) => !isWireBlock(block) || block.type !== "tool_result") === true;
 }
 
-/** The last date `messages` tell. */
-function lastDateIn(messages: readonly WireMessage[]): string | undefined {
-	return messages
-		.flatMap((message) => messageText(message).match(/Today's date is \d{4}-\d{2}-\d{2}\./gu) ?? [])
-		.at(-1);
+/** `initial` with `effort` as their only one, in a message of its own where Claude Code marked none. */
+function withInitialEffort(initial: readonly WireMessage[], effort: string): WireMessage[] {
+	const marked = initial.find(({ output_config }) => output_config !== undefined);
+	const others = initial.flatMap((message) =>
+		message === marked ? [{ ...message, output_config: { effort } }] : withoutEffort(message),
+	);
+	return marked === undefined ? [...others, effortMarker(effort)] : others;
 }
 
 /** `message` without an effort; none when it held nothing else. */
 function withoutEffort({ output_config: _effort, ...message }: WireMessage): WireMessage[] {
 	return contentBlocks(message.content).length === 0 ? [] : [message];
+}
+
+function effortMarker(effort: string): WireMessage {
+	return { role: "system", content: [], output_config: { effort } };
+}
+
+function messageText({ content }: WireMessage): string {
+	return contentBlocks(content)
+		.map((block) => (isWireBlock(block) && typeof block.text === "string" ? block.text : ""))
+		.join("");
 }
 
 /**
@@ -174,7 +259,7 @@ function withoutLaterReminders(
 	messages: readonly WireMessage[],
 	leadingText: string,
 	preceding: NonNullable<TurnRequestHistory["precedingSystemMessages"]>,
-): { readonly messages: WireMessage[]; readonly newestDate: string | undefined } {
+): { readonly conversation: WireMessage[]; readonly newestDate: string | undefined } {
 	const output: WireMessage[] = [];
 	let reminders: WireMessage[] = [];
 	let newestDate: string | undefined;
@@ -196,30 +281,25 @@ function withoutLaterReminders(
 		}
 		output.push(message);
 	}
-	return { messages: output, newestDate };
+	return { conversation: output, newestDate };
 }
 
-/** `initial` with `effort` as their only one, in a message of its own where Claude Code marked none. */
-function withInitialEffort(initial: readonly WireMessage[], effort: string): WireMessage[] {
-	const marked = initial.find(({ output_config }) => output_config !== undefined);
-	const others = initial.flatMap((message) =>
-		message === marked ? [{ ...message, output_config: { effort } }] : withoutEffort(message),
-	);
-	return marked === undefined ? [...others, effortMarker(effort)] : others;
+/** The text of a block that is only Claude Code's date reminder. */
+function dateReminderText(block: unknown): string | undefined {
+	const text = isWireBlock(block) && block.type === "text" && typeof block.text === "string" ? block.text.trim() : "";
+	return /^Today's date is \d{4}-\d{2}-\d{2}\.$/u.test(text) ? text : undefined;
 }
 
-function effortMarker(effort: string): WireMessage {
-	return { role: "system", content: [], output_config: { effort } };
+/** The last date `messages` tell. */
+function lastDateIn(messages: readonly WireMessage[]): string | undefined {
+	return messages
+		.flatMap((message) => messageText(message).match(/Today's date is \d{4}-\d{2}-\d{2}\./gu) ?? [])
+		.at(-1);
 }
 
 /** The effort `messages` mark last. */
 function lastEffortIn(messages: readonly WireMessage[]): string | undefined {
 	return messages.findLast(({ output_config }) => output_config !== undefined)?.output_config?.effort;
-}
-
-/** Whether the frame to answer says something new; one of tool results alone goes on with the turn before it. */
-function hasNewInput(frames: readonly NativeFrame[]): boolean {
-	return frames.at(-1)?.message.content.some((block) => !isWireBlock(block) || block.type !== "tool_result") === true;
 }
 
 /**
@@ -251,106 +331,7 @@ function withSystemMessages(
 	return output;
 }
 
-/**
- * Claude Code's request `body` with Pi's `history`; see the file's head. What isn't Pi's is only ever added at the end,
- * and stays there in later requests: Anthropic drops thinking once anything before it changed. An effort marked on a
- * message outranks the request's own, and Claude Code marks one of its own choice.
- */
-export function rewriteTurnRequest(body: Buffer, history: TurnRequestHistory): RewrittenRequest {
-	const { frames, initialSystemMessages, precedingSystemMessages = [], systemInjections, effort } = history;
-	// Claude Code's own request; its messages are checked against Pi's history below.
-	const payload = JSON.parse(body.toString("utf8")) as {
-		messages?: WireMessage[];
-		system?: unknown;
-		output_config?: { effort?: string };
-	};
-	const received = payload.messages ?? [];
-	// A prompt that looks like a slash command ("/tmp/x.jpg ...") arrives as a plain string.
-	const first = received[0];
-	if (first?.role !== "user" || !(typeof first.content === "string" || Array.isArray(first.content))) {
-		throw new Error("Claude Code request is missing its initial user message");
-	}
-	restoreUserContent(received, frames);
-	const leadingEnd = leadingSystemEnd(received);
-	const own = received.slice(1, leadingEnd);
-	const earlier = initialSystemMessages ?? own;
-	const isMarked = effort !== undefined && (effort.isMarked || [...earlier, ...received].some(hasEffort));
-	// Between tool calls the turn keeps its effort: a new one waits for the next message. It is still marked when the
-	// history lost it (a compaction), or when another model began the turn.
-	const kept = hasNewInput(frames) ? undefined : effort?.before;
-	const level = isMarked ? (kept ?? effort.level) : undefined;
-	const initial =
-		initialSystemMessages ?? (level === undefined ? own.flatMap(withoutEffort) : withInitialEffort(own, level));
-
-	const sentBefore = precedingSystemMessages.flatMap((sent) => sent ?? []);
-	const later = withoutLaterReminders(
-		received.slice(leadingEnd),
-		initial.map(messageText).join("\n"),
-		precedingSystemMessages,
-	);
-	const preceding: WireMessage[] = [];
-	if (later.newestDate !== undefined && later.newestDate !== lastDateIn([...initial, ...sentBefore])) {
-		preceding.push({ role: "system", content: later.newestDate });
-	}
-	if (level !== undefined && level !== lastEffortIn([...initial, ...sentBefore])) {
-		preceding.push(effortMarker(level));
-	}
-
-	// Without thinking no effort may be marked. The conversation keeps its marks for when it thinks again.
-	const sendable = (sent: readonly WireMessage[]) =>
-		structuredClone(effort === undefined ? sent.flatMap(withoutEffort) : [...sent]);
-	const messages = [
-		...withSystemMessages(
-			[first, ...sendable(initial), ...later.messages],
-			systemInjections ?? [],
-			precedingSystemMessages.map((sent) => sendable(sent ?? [])),
-		),
-		...structuredClone(preceding),
-	];
-	if (systemInjections !== undefined) markSystemPromptEnd(payload.system);
-	if (initialSystemMessages !== undefined || systemInjections !== undefined) markConversationBreakpoints(messages);
-	return {
-		body: Buffer.from(JSON.stringify({ ...payload, messages })),
-		betas: messages.some(hasEffort) ? [EFFORT_MARKERS_BETA] : [],
-		systemMessages: { initial, preceding },
-		effort: effort && (lastEffortIn(messages) ?? payload.output_config?.effort),
-	};
-}
-
-function hasEffort({ output_config }: WireMessage): boolean {
-	return output_config !== undefined;
-}
-
 const HOUR_BREAKPOINT = { type: "ephemeral", ttl: "1h" } as const;
-
-/** `value` without a `cache_control` at any depth. For content Claude Code made: a tool call's input may have one. */
-function withoutCacheControl(value: unknown): unknown {
-	if (Array.isArray(value)) return value.map(withoutCacheControl);
-	if (!isWireBlock(value)) return value;
-	const output: WireBlock = {};
-	for (const [key, child] of Object.entries(value)) {
-		if (key !== "cache_control") output[key] = withoutCacheControl(child);
-	}
-	return output;
-}
-
-/** Takes the breakpoints off `blocks` themselves, not what is in them: that is the model's or a tool's own data. */
-function clearBreakpoints(blocks: readonly unknown[]): void {
-	for (const block of blocks) if (isWireBlock(block)) delete block.cache_control;
-}
-
-/** Marks the end of `message`, its only breakpoint. */
-function markMessageEnd(message: WireMessage): void {
-	if (typeof message.content === "string") {
-		message.content = [{ type: "text", text: message.content, cache_control: { ...HOUR_BREAKPOINT } }];
-		return;
-	}
-	if (!Array.isArray(message.content)) return;
-	const last: unknown = message.content.at(-1);
-	if (!isWireBlock(last)) return;
-	clearBreakpoints(message.content);
-	last.cache_control = { ...HOUR_BREAKPOINT };
-}
 
 /** Marks only the end of the request's system prompt, in place. */
 function markSystemPromptEnd(system: unknown): void {
@@ -387,4 +368,33 @@ function markConversationBreakpoints(messages: readonly WireMessage[]): void {
 	for (const message of messages.slice(finalIndex + 1)) message.content = withoutCacheControl(message.content);
 	const final = messages[finalIndex];
 	if (final !== undefined) markMessageEnd(final);
+}
+
+/** Marks the end of `message`, its only breakpoint. */
+function markMessageEnd(message: WireMessage): void {
+	if (typeof message.content === "string") {
+		message.content = [{ type: "text", text: message.content, cache_control: { ...HOUR_BREAKPOINT } }];
+		return;
+	}
+	if (!Array.isArray(message.content)) return;
+	const last: unknown = message.content.at(-1);
+	if (!isWireBlock(last)) return;
+	clearBreakpoints(message.content);
+	last.cache_control = { ...HOUR_BREAKPOINT };
+}
+
+/** Takes the breakpoints off `blocks` themselves, not what is in them: that is the model's or a tool's own data. */
+function clearBreakpoints(blocks: readonly unknown[]): void {
+	for (const block of blocks) if (isWireBlock(block)) delete block.cache_control;
+}
+
+/** `value` without a `cache_control` at any depth. For content Claude Code made: a tool call's input may have one. */
+function withoutCacheControl(value: unknown): unknown {
+	if (Array.isArray(value)) return value.map(withoutCacheControl);
+	if (!isWireBlock(value)) return value;
+	const output: WireBlock = {};
+	for (const [key, child] of Object.entries(value)) {
+		if (key !== "cache_control") output[key] = withoutCacheControl(child);
+	}
+	return output;
 }
