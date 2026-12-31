@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { PassThrough } from "node:stream";
 import { describe, it } from "node:test";
 import { inspect } from "node:util";
-import { NativeEventQueue } from "../native-event-queue.ts";
+import { NativeEventQueue } from "../claude-process.ts";
 import { LEAKED_SECRET } from "./claude-fixture.ts";
 
 const FOREVER_MS = 60_000;
