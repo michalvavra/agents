@@ -2,7 +2,7 @@
 // run or refuses it as they said. What it asked about is kept with the call (Durable's memo), so a restart or a reload
 // while it waits asks nobody a second time.
 // `send_draft`: a person sees the draft, may edit it, and sends or declines it. The call gets only the request they
-// answered: the server reads the answer itself (`approved-send.ts`).
+// answered: the server reads the answer itself (`mail-drafts.ts`).
 // `write`: a person sees the whole call, and it runs only on their yes to that same call.
 
 import { agentTool, type JsonObject, type JsonValue, type RequestId, type SessionId } from "@earendil-works/pi-roam/v1";
