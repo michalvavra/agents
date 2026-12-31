@@ -1,20 +1,28 @@
 // The live Antigravity catalog on the server: what the official CLI last said of itself and its models, checked at the
 // start, every four hours, five minutes after a failure, and when a person asks. One check runs at a time and everyone
 // who asks meanwhile shares it: it runs to its end whoever stops waiting, bounded by the object's end and a deadline.
-// Until the first check ends, the models are the ones saved from the last list (saved-models.ts): Pi drops a model from a
-// session as soon as it isn't listed, and with it the turn that waits for it.
+// Until the first check ends, as after an apply or a restart, the models are the ones saved from the last list: Pi drops a
+// model from a session as soon as it isn't listed, and with it the turn that waits for it. They are kept in a file in Pi's
+// cache folder. It is only a cache: one that can't be read, or is of another shape, counts as none, and the next check
+// writes it anew.
 
+import { join } from "node:path";
 import {
+	arr,
 	BACKGROUND_CONTEXT,
 	type Context,
+	EpochMs,
 	epochNow,
 	type FacetHost,
 	type JsonValue,
 	method,
 	obj,
+	oneOf,
 	type PiRoamPrincipal,
 	PluginError,
 	reportError,
+	type Static,
+	str,
 	unknown,
 	type Writable,
 } from "@earendil-works/pi-roam/v1";
@@ -28,15 +36,13 @@ import {
 	modelInfo,
 	modelRows,
 } from "@earendil-works/pi-roam/v1/server/providers";
-import type { JsonCacheFile } from "../../shared/json-cache-file.ts";
+import { JsonCacheFile, storedAs } from "../../shared/json-cache-file.ts";
 import { type AgyCheck, checkAgyCli } from "./agy-check.ts";
 import { findAgyCommand } from "./agy-cli.ts";
-import { type AgyModel, agyModelDefinition } from "./agy-models.ts";
+import { AGY_LEVELS, type AgyModel, agyModelDefinition } from "./agy-models.ts";
 import { AntigravityCliStatus, AntigravityProviderKind } from "./contract.ts";
-import { definedFields } from "./defined-fields.ts";
 import { messages } from "./messages.ts";
 import { antigravityProviderPlugin } from "./plugin.ts";
-import { type SavedAgyModels, savedModelsFile } from "./saved-models.ts";
 
 /** How long the listed models stand before the CLI is asked again. */
 const CATALOG_REFRESH_MS = 4 * 60 * 60 * 1000;
@@ -110,6 +116,16 @@ export function cliStatusOf({ check, models }: CatalogState): AntigravityCliStat
 		case "listed":
 			return definedFields({ ...installed, loggedIn: true, account: check.account, plan: check.plan });
 	}
+}
+
+/**
+ * `value` without its fields that are `undefined`, as Chord serves values: JSON, in which a field is there or it isn't.
+ * One that is there and `undefined` makes the comparison with the value before throw, and whoever holds the object never
+ * hears of the change.
+ */
+function definedFields<T extends object>(value: T): T {
+	// Only optional fields can be `undefined`, and `T` allows those to be missing.
+	return Object.fromEntries(Object.entries(value).filter(([, field]) => field !== undefined)) as T;
 }
 
 /** Whether the models can be listed: only a failure with none kept says no. A missing login is the status's to tell. */
@@ -269,3 +285,16 @@ export const ANTIGRAVITY_MODEL_DEFINITIONS: ModelDefinitionSource = {
 		return ((await catalog.definition({ model }, ctx)) ?? undefined) as JsonValue | undefined;
 	},
 };
+
+/** A list of agy's models (`AgyModel`), and when agy gave it. */
+export const SavedAgyModels = obj({
+	models: arr(obj({ id: str({ min: 1 }), name: str(), levels: arr(oneOf(...AGY_LEVELS)) }), { min: 1 }),
+	refreshedAt: EpochMs,
+});
+export type SavedAgyModels = Static<typeof SavedAgyModels>;
+
+/** The file with the last list, in Pi's cache folder. */
+export function savedModelsFile(cacheDir: string): JsonCacheFile<SavedAgyModels> {
+	const path = join(cacheDir, antigravityProviderPlugin.id("catalog"), "models.json");
+	return new JsonCacheFile(path, storedAs(SavedAgyModels));
+}
