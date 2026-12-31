@@ -1,4 +1,4 @@
-// The request Claude Code sends, made Pi's again. Claude Code adds reminders to messages, moves its date reminder and
+// The request Claude Code sends, made Pi's again. Claude Code adds reminders to messages, marks an effort of its own and
 // can't express Pi's later system and tool changes. The rewrite puts Pi's own content back, places those changes, and
 // keeps everything before the newest message the same from turn to turn, or the prompt cache would miss. A request that
 // no longer matches Pi's history is an error, never a guess.
@@ -362,8 +362,8 @@ function markConversationBreakpoints(messages: readonly WireMessage[]): void {
 		}
 		markMessageEnd(previousUser);
 	}
-	// Never a trailing system message: a date reminder moves to the new end with the next turn, so a breakpoint on it
-	// would cache a prefix no later request has.
+	// Never a trailing system message: an effort mark has no block to hold a breakpoint, and the next request marks this
+	// message too, as its previous user message.
 	const finalIndex = messages.findLastIndex(({ role }) => role !== "system");
 	for (const message of messages.slice(finalIndex + 1)) message.content = withoutCacheControl(message.content);
 	const final = messages[finalIndex];
