@@ -10,10 +10,9 @@ import { UsageOverviewKind } from "./contract.ts";
 import { UsageLink, UsageSheet, UsageTab } from "./contract.web.ts";
 import { messages } from "./messages.ts";
 import { UsageSidebarLink } from "./sidebar-link.tsx";
-import { UsagePageView } from "./usage-page.tsx";
+import { UsagePageView, UsageSheetView } from "./usage-page.tsx";
 import { usageRoute } from "./usage-route.ts";
 import { SETTINGS_READ, UsageSettings } from "./usage-settings.tsx";
-import { UsageSheetView } from "./usage-sheet.tsx";
 
 export default defineFacet((_host, self) => {
 	const title = messages.message("title");

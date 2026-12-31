@@ -19,3 +19,8 @@
 	grid-template-columns: minmax(0, 1fr);
 	gap: var(--semantic-dimension-space-gap-medium);
 }
+
+/* The sheet has its own inset. */
+.content {
+	--usage-page-inset: 0;
+}

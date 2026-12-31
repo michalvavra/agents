@@ -7,7 +7,7 @@ import { componentPage } from "@earendil-works/pi-roam/v1/testing/component";
 import type { ViewRoute } from "@earendil-works/pi-roam/v1/web";
 import { UsageOverviewKind } from "../contract.ts";
 import type { UsageSection } from "../contract.web.ts";
-import { UsageSheetView } from "../usage-sheet.tsx";
+import { UsageSheetView } from "../usage-page.tsx";
 
 /** The sheet's piece of the address at `value`, its moves noted in `moves`. */
 function routeAt(value: UsageSection, moves: UsageSection[] = []): ViewRoute<UsageSection> {
