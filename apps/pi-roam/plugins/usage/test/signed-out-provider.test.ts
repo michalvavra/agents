@@ -1,6 +1,7 @@
 // A signed out model provider as Claude Code and Antigravity are one: it lists no models. Through a real server and a
 // session's worker, as what Pi's own list of models makes of it is the point.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { fileURLToPath } from "node:url";

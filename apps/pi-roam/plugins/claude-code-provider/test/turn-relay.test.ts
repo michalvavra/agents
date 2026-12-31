@@ -1,6 +1,7 @@
 // The relay against a stand-in for Anthropic on loopback: one request a turn, rewritten and captured, and where it may
 // connect. Real sockets: what is let through and cut off is the point.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import * as http from "node:http";

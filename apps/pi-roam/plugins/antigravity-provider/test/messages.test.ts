@@ -2,6 +2,7 @@
 // of this (`checkCatalog`) out of `/v1/testing`, so it is written out here. Then what Settings says for each state a check
 // can find: pure.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { plugin } from "@earendil-works/pi-roam/v1";

@@ -1,6 +1,7 @@
 // The provider on a real server beside the things layer, over the fake CLI: Pi Roam's own cases for every model
 // provider, and what is this one's: its definitions, what a worker gets, and a refresh nobody's leaving stops.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";

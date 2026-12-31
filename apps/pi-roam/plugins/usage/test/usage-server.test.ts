@@ -2,6 +2,7 @@
 // the sign-in to Radius and the tools' worker are other parts of Pi Roam: who may see what, what a failed read leaves,
 // what comes back after a restart.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";

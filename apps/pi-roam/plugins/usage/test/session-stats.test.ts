@@ -1,5 +1,6 @@
 // What is counted of the sessions' answers.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { StatGroup } from "../contract.ts";

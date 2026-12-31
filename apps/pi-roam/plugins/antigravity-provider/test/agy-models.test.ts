@@ -1,5 +1,6 @@
 // The models `agy models` prints, as Pi Roam's definitions: pure.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { agyModelDefinition, parseAgyModels } from "../agy-models.ts";

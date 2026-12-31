@@ -1,5 +1,6 @@
 // The preferences' rules: where a limit group nobody placed stands, and what each change makes of them. Pure.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { DEFAULT_MODEL_PREFERENCES, type ModelPreferences, type PreferenceTier } from "../contract.ts";

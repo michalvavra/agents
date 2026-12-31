@@ -1,5 +1,6 @@
 // Signing in against a stand-in for Microsoft: the browser's return, and the port its listener holds.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { connect } from "node:net";

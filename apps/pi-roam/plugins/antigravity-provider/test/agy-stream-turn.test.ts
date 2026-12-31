@@ -1,6 +1,7 @@
 // Conversations with tools over a stand-in `agy`: one process across stream calls, how parked tool calls are resumed,
 // when a session starts anew, and what is tried again. Real processes and a real bridge: the rules are about them.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { describe, it, type TestContext } from "node:test";

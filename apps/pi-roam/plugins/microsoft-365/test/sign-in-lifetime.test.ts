@@ -1,6 +1,7 @@
 // A sign-in's listener holds a port of this machine: it has to end with the server code that opened it. On a real server
 // part, reloaded and closed as an apply and a stop do; no browser and no Microsoft, as no sign-in is finished.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";

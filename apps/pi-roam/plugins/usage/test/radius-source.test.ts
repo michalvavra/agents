@@ -1,5 +1,6 @@
 // Radius's prepaid credit from its billing API: what is asked, and answers that aren't a balance.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { afterEach, describe, it, mock } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";

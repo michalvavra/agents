@@ -1,5 +1,6 @@
 // The page's piece of the address.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { usageRoute } from "../usage-route.ts";

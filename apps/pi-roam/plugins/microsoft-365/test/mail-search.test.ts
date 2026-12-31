@@ -1,5 +1,6 @@
 // What a search asks of Graph, and what it gives of each mail.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { GraphCall } from "../graph-client.ts";

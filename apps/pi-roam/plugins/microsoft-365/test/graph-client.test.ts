@@ -1,6 +1,7 @@
 // Graph calls against a stand-in for Microsoft: which addresses get a token, and when one is renewed. Calls on a
 // mailbox take turns, and one Microsoft had no room for is made again.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { createAccountQueue, graphUrl, retryWhileThrottled } from "../graph-client.ts";

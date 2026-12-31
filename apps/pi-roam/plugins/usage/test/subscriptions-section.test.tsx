@@ -1,5 +1,6 @@
 // The Subscriptions section: a provider's own refresh, a failure beside the last good figures, and figures read again
 // only when they are old.
+// roam-test: server shared/page-server.ts
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";

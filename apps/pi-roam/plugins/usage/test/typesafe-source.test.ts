@@ -1,6 +1,7 @@
 // TypeSafe on a real server: there while a provider of it is signed in, with a sentence in place of its credit, and
 // nothing asked of TypeSafe for it. The key is made up, and this process reaches no network.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";

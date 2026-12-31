@@ -2,6 +2,7 @@
 // model catalog: the rows it answers, the person's privacy choices kept, and its failures. Real processes, since the
 // environment they get is the point.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { chmod, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";

@@ -3,6 +3,7 @@
 // with subscriptions and models of nobody's: off until turned on, moved by drag, by menu and by keyboard, and narrowed to
 // some models.
 // roam-test: plugins test-plugins/acme-models
+// roam-test: server shared/page-server.ts
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";

@@ -1,5 +1,6 @@
 // The breakdown table's lines: their order, their names, and which of them open.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { breakdownLines, type UsageBreakdown, type UsageMetric } from "../breakdown-lines.ts";

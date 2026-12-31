@@ -1,5 +1,6 @@
 // A value kept in a cache file: the last one comes back, and a broken file is none. With real files.
 
+import "./test-home.ts";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";

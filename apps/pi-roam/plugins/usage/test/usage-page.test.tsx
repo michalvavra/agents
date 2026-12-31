@@ -1,5 +1,6 @@
 // The sheet on a real server with the seeded thing, no figures handed in: neither section stays loading, and Sessions
 // shows only to who may see it.
+// roam-test: server shared/page-server.ts
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";

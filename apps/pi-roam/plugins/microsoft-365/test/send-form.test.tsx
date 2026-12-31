@@ -1,4 +1,5 @@
 // The mail to approve, in a real browser: the card sends it as it is, the full form sends the person's edits.
+// roam-test: server shared/page-server.ts
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";

@@ -1,5 +1,6 @@
 // JSON-RPC over lines, fed by hand: framing, noise between messages, timeouts and the end.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { JsonRpcSession, MAX_FRAME_LENGTH } from "../json-rpc.ts";

@@ -1,5 +1,6 @@
 // agy's updates and token counts, read from what it sends: pure.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { readAcpUpdate, readPromptUsage } from "../acp-updates.ts";

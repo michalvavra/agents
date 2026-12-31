@@ -1,5 +1,6 @@
 // The calendar's days, and where the arrow keys go.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { calendarStep, usageCalendar } from "../usage-calendar.ts";

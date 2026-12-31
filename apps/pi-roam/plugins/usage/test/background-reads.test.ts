@@ -1,5 +1,6 @@
 // What keeps the page quick and whole: reads outlive who asked, are shared, and end at their limit.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { BACKGROUND_CONTEXT, type Ctx, type PiRoamPrincipal, withCancel } from "@earendil-works/pi-roam/v1";

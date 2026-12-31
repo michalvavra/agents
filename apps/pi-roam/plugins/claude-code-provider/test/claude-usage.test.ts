@@ -2,6 +2,7 @@
 // person can use; and what is asked of the endpoint. Which account's credential is read for it: the configuration
 // folder's, and the keychain's only for the default folder.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";

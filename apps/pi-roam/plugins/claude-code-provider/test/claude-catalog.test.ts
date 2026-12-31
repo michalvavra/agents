@@ -2,6 +2,7 @@
 // anything else counts as none, so the catalog starts as without one. A refresh of the served catalog is in
 // `server.test.ts`.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";

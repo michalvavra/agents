@@ -1,5 +1,6 @@
 // The one-shot path: a transcript without tools, or outside a conversation, as one prompt to a process of its own.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { describe, it } from "node:test";

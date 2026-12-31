@@ -1,5 +1,6 @@
 // Which limit the sidebar's ring shows, and what it says of it: the choice, and what stands in where it isn't reported.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { type EpochMs, NO_TIME } from "@earendil-works/pi-roam/v1";

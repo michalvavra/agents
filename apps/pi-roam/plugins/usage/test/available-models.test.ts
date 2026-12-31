@@ -1,5 +1,6 @@
 // What agents are told of the models: the order, what is left, what is skipped and why, and what a query finds. Pure.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { type EpochMs, type KindName, NO_TIME } from "@earendil-works/pi-roam/v1";

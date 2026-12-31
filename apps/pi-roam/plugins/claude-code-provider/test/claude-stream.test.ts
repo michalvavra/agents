@@ -2,6 +2,7 @@
 // depend on the model. Anthropic's events as pi-ai's answer, without a CLI: built block by block, counted, and checked
 // against the whole answer.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { describe, it, type TestContext } from "node:test";
 import {

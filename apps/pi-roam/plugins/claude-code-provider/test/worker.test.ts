@@ -2,6 +2,7 @@
 // the plugin's own file, found from the built facet. A built facet asks Anthropic and nobody else, so the fake CLI prints
 // this answer itself, without a request; `claude.live.ts` runs the facet against the real one.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { fileURLToPath } from "node:url";

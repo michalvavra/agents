@@ -1,6 +1,7 @@
 // The plugin's texts: every key has one, and a second catalog renders in its place. Pi Roam 1.12.0 doesn't export its
 // own `checkCatalog` from `/v1/testing`, so the same check stands here.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { type Catalog, type Messages, plugin } from "@earendil-works/pi-roam/v1";

@@ -1,6 +1,7 @@
 // A store of version 0.4 opened by this version: its accounts table is of version 1, and a sign-in of version 0.3 is
 // left in it without an account. Only the tables matter, so a bare host on a database file runs them, no server.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";

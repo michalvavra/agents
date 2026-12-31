@@ -2,6 +2,7 @@
 // does: which ones a warm process answers, when one is ended, and how a failure of Anthropic's reaches Pi. A line in the
 // process log per process started says which process answered.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import childProcess from "node:child_process";
 import { once } from "node:events";

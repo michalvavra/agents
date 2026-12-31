@@ -2,6 +2,7 @@
 // the words Pi Roam writes there itself (where two things share a name), and that those win. It fails when Pi Roam stops
 // drawing a row's `line`, or draws its own words in another way.
 
+import "./test-home.ts";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";

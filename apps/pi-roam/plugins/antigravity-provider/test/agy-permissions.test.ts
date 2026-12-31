@@ -1,5 +1,6 @@
 // What agy may do when it asks, in the private folder it runs in: decisions over a real folder's paths.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";

@@ -1,5 +1,6 @@
 // Where a dragged row lands, from the heights of what is drawn. Pure.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { rowDropAt, type TierSpan } from "../preference-drag.ts";

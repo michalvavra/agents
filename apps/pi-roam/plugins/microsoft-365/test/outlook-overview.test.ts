@@ -1,5 +1,6 @@
 // The lists apps show, against a stand-in for Microsoft: their rows, their links, and that a caller who left stops them.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { createOutlookOverview } from "../outlook-overview.ts";

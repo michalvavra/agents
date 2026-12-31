@@ -1,6 +1,7 @@
 // Sending and changing on a real server with a real session's worker, Pi's own Secrets and a stand-in for Microsoft: a draft waits
 // for a person, goes as they left it, and never without them.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";

@@ -1,5 +1,6 @@
 // The connection's Settings in a real browser, on the plugin's own server: accounts are added, changed, removed and
 // signed in and out there, and what is wrong is said where it was typed.
+// roam-test: server shared/page-server.ts
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";

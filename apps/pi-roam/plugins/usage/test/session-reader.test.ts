@@ -1,5 +1,6 @@
 // The reader on stores made as Pi Roam 1.12 makes them, at rest and in use, and on ones it can't read.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";

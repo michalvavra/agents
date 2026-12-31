@@ -1,6 +1,7 @@
 // The CLI's status as an open page follows it, from before the first check to each state a check can end in: over a
 // client's link, because a change Chord can't compare is dropped there while the server has it.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";

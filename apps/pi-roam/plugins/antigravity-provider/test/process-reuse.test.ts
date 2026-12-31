@@ -1,6 +1,7 @@
 // A session's conversation on a whole server with a real worker: Pi stores each answer and gives it back with the next
 // request, and agy has to know it again. Only the real way through Pi's store can prove that.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";

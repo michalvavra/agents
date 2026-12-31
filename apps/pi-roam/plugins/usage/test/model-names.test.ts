@@ -1,5 +1,6 @@
 // Families read from model ids. Pure.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { modelFamiliesOf, modelFamilyOf } from "../model-names.ts";

@@ -1,6 +1,7 @@
 // How numbers, times and shares are written, how limits are ordered and coloured, and what some use cost: paid apart from
 // what a subscription covers, and what had no price.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { EpochMs } from "@earendil-works/pi-roam/v1";

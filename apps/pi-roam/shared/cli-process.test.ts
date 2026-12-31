@@ -1,6 +1,7 @@
 // Running a CLI, ending it with everything it started, and how Windows starts one. With real processes, except for
 // Windows' launches, which are only built and read.
 
+import "./test-home.ts";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { describe, it } from "node:test";

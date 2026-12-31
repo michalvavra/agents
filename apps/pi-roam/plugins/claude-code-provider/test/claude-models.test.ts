@@ -1,6 +1,7 @@
 // Claude Code's rows as pi-ai definitions: ids sessions can keep, routes that survive the way to the worker, and no
 // prompt cache lifetimes. Pure.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { getPromptCacheTtlMs } from "@earendil-works/pi-ai";

@@ -1,4 +1,5 @@
 // Microsoft 365 on the server: the connection, the two approvals agents ask for, and its accounts with their sign-ins.
+// roam-test: keeps no state
 
 import { contribute, defineFacet } from "@earendil-works/pi-roam/v1";
 import { serveRequestTypes } from "@earendil-works/pi-roam/v1/server";

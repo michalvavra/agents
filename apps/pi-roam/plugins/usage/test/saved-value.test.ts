@@ -1,5 +1,6 @@
 // The figures' files in Pi's cache folder: the last value comes back, and a broken file is none.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";

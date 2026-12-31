@@ -1,5 +1,6 @@
 // What a check tells of the CLI, and what it leaves out of errors: a stand-in `agy` in each of its states.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { checkAgyCli } from "../agy-check.ts";

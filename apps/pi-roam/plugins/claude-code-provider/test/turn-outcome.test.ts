@@ -1,6 +1,7 @@
 // What a finished turn comes to, as a table: the error's whole text, and whether Pi retries it. The words are what Pi's
 // retry logic reads, so they are asserted as they are. Pure.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { type AssistantMessage, isContextOverflow, isRetryableAssistantError } from "@earendil-works/pi-ai";

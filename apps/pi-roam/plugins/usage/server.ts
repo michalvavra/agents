@@ -1,5 +1,6 @@
 // Usage on the server: the registry of sources, the subscriptions' readings, the sessions' stats, and the one thing that
 // serves both. Nothing is read until a page or an agent asks.
+// roam-test: keeps no state (but the last readings, which no page case counts on)
 
 import { defineFacet, NO_TIME } from "@earendil-works/pi-roam/v1";
 import { thingServer } from "@earendil-works/pi-roam/v1/server";

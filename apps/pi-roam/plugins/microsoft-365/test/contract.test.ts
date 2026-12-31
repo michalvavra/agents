@@ -1,6 +1,7 @@
 // What a live Pi has stored, and what waits there for an answer, was made under these declarations: a fingerprint that
 // changes without a new version breaks it.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { Microsoft365Kind, SendApproval, WriteApproval } from "../contract.ts";

@@ -1,5 +1,6 @@
 // Waiting for a process's lines: in order, across chunks, and each wait's own end.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { PassThrough } from "node:stream";
 import { describe, it } from "node:test";

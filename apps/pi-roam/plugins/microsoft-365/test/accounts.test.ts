@@ -1,6 +1,7 @@
 // The accounts of a connection on a real server with Pi's own Secrets: who may change them, what a change does to the
 // sign-in, and what holders of versions 3 and 4 are answered. One server for all; each case adds accounts of its own.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";

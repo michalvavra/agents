@@ -2,6 +2,7 @@
 // edit: an open page hears the CLI's new status, and a turn under way still ends with an answer. The server loads a
 // copy of the plugin, which the test edits, and whose upstream is a stand-in: a built facet asks Anthropic alone.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { appendFile, cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";

@@ -4,6 +4,7 @@
 // plugin, and one whose memo is not found asks the person again or loses their answer. The worker's host is a stand-in
 // that takes the request.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/pi-roam/v1";

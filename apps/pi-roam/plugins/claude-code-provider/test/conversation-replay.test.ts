@@ -1,6 +1,7 @@
 // Pi's history as Claude Code replays it: messages Anthropic accepts, signed answers sent back exactly while unchanged,
 // and later tool changes in their native form. Pure.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Api, AssistantMessage, Message, Model, Tool } from "@earendil-works/pi-ai";

@@ -1,5 +1,6 @@
 // What is taken out of a CLI's or a server's words before anyone sees them, and what must stay. Pure.
 
+import "./test-home.ts";
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { type AssistantMessage, isRetryableAssistantError } from "@earendil-works/pi-ai";

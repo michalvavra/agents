@@ -1,6 +1,7 @@
 // The loopback MCP server on its own, asked as agy asks it: who gets in, what a batch answers, and what its close
 // leaves.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";

@@ -2,6 +2,7 @@
 // becomes part of an address at Microsoft, so nothing that could change that address passes; a listener opens at the
 // redirect URI, so nothing but this machine's own passes.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { parseClientId, parseRedirectUri, parseTenant } from "../account-fields.ts";

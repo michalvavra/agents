@@ -1,6 +1,7 @@
 // The plugin's texts: every key renders in every language, as sentences of Pi's style. And which one Settings and a
 // refused request tell a person, by the CLI's status. Pure.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { ClaudeCodeCliStatus } from "../contract.ts";

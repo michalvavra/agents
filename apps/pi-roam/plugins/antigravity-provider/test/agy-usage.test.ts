@@ -1,5 +1,6 @@
 // `agy usage --json` as the overview's windows: pure.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { AGY_LIMIT_GROUPS, parseAgyUsage, usageGroupName } from "../agy-usage.ts";

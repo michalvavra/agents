@@ -1,5 +1,6 @@
 // The makers' price lists Pi Roam ships, for answers that came without a price.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { loadListPrices } from "../list-prices.server.ts";

@@ -1,5 +1,6 @@
 // A mail's HTML as people and agents read it, and back: pure functions.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { htmlToText, readDraftBody, receivedMailText, replaceDraftText, textToHtml } from "../mail-text.ts";

@@ -2,6 +2,7 @@
 // The server's own check of an approval, whatever the caller's gate did: only a person's whole answer sends, and once. The
 // request's outcome and the drafts are stand-ins there, as no session raises a request answered so.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Ctx, JsonObject, PiRoamPrincipal, RequestId } from "@earendil-works/pi-roam/v1";

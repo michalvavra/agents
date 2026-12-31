@@ -1,6 +1,7 @@
 // Claude Code's requests made Pi's again: its reminders gone, the prefix the same from turn to turn, at most four cache
 // breakpoints, and an error for a request that isn't Pi's history. Pure; the shapes are ones the real CLI sent.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { prepareReplayFrames, type SystemInjection } from "../conversation-replay.ts";

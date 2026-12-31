@@ -1,6 +1,7 @@
 // The seeded provider against `ModelProvider`'s contract test kit: what every model provider kind keeps. A whole server,
 // because the kit holds the provider as a person, a reader, an outsider and an agent; its CLI is a stand-in.
 
+import "../../../shared/test-home.ts";
 import { BACKGROUND_CONTEXT as context, sessionOf, until } from "@earendil-works/pi-roam/v1";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { modelProviderCases, person, within } from "@earendil-works/pi-roam/v1/testing";

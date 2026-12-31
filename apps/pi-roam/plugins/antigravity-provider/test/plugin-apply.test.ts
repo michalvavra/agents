@@ -1,6 +1,7 @@
 // An apply of the plugin under a session's turn, on a whole server with a real worker: the turn's agy goes with the old
 // code, so Pi has to ask again, and find the provider and its model there when it does.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";

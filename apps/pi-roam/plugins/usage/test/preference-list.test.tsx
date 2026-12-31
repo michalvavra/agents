@@ -1,6 +1,7 @@
 // The preferences' list with rules handed in, for what a server can't be made to do at will: a change that comes while
 // a row is dragged or another change is on its way, a change that is refused, and a catalog that shrank.
 // roam-test: plugins test-plugins/acme-models
+// roam-test: server shared/page-server.ts
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";

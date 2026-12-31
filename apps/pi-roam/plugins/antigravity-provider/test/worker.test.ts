@@ -1,6 +1,7 @@
 // The worker facet as a session's worker loads it: the provider it gives, and that its end takes the processes along. An
 // apply ends the facet the same way.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";

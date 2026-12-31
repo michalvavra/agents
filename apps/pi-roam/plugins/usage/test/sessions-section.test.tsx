@@ -1,5 +1,6 @@
 // The Sessions section's figures: a provider opens to its models, a hover says more, the calendar takes the arrow keys,
 // and a problem gives its reason.
+// roam-test: server shared/page-server.ts
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";

@@ -1,4 +1,5 @@
 // The sidebar's link in each state of its hold, and the ring it ends with.
+// roam-test: server shared/page-server.ts
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";

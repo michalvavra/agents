@@ -1,6 +1,7 @@
 // The catalog's states from one check to the next, and who a shared check runs for: pure, the CLI a function. Then the
 // saved list of models: a file in a folder of the case's.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";

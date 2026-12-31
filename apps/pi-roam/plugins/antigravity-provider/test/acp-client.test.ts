@@ -1,5 +1,6 @@
 // One `agy acp` process as its client holds it: a permission request nobody handles, and the environment agy gets.
 
+import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
