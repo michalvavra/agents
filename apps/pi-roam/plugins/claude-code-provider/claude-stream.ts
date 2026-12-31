@@ -24,7 +24,7 @@ import {
 	type ToolCall,
 	type TranscriptContext,
 } from "@earendil-works/pi-roam/v1/worker";
-import { type ClaudeCodeRoute, claudeCodeRouteOf } from "./claude-models.ts";
+import { type ClaudeCodeModel, type ClaudeCodeRoute, claudeCodeRouteOf } from "./claude-models.ts";
 import type { ClaudeProcessPool } from "./claude-process-pool.ts";
 import type { ClaudeTurnInput } from "./claude-process.ts";
 import { type NativeToolDeclaration, piToolName, prepareClaudeTools } from "./claude-tools.ts";
@@ -114,6 +114,9 @@ async function answerTurn(
 /** Lets Anthropic drop thinking whose history changed, as by a compaction, instead of refusing the request. */
 const THINKING_BINDING_BETA = "thinking-binding-controls-2026-08-01";
 
+/** Lets a model that thinks by a budget think between tool calls too. Adaptive thinking does so by itself. */
+const INTERLEAVED_THINKING_BETA = "interleaved-thinking-2025-05-14";
+
 /** Pi's request as a turn of Claude Code's, with the tools' names to translate its answer back. */
 function prepareTurn(
 	model: Model<Api>,
@@ -137,7 +140,11 @@ function prepareTurn(
 			frames: prepareReplayFrames(messages),
 			systemPrompt: changes === undefined ? getCurrentSystemPrompt(messages) : nativePrompt,
 			manifest,
-			extraBody: claudeExtraBody(route, changes?.requestTools ?? nativeTools, options),
+			extraBody: claudeExtraBody(
+				{ claudeCodeRoute: route, maxTokens: model.maxTokens },
+				changes?.requestTools ?? nativeTools,
+				options,
+			),
 			signal: options?.signal,
 			timeoutMs: options?.timeoutMs,
 			env: options?.env,
@@ -151,6 +158,7 @@ function prepareTurn(
 			betas: [
 				...(changes === undefined ? [] : [NATIVE_TOOL_CHANGES_BETA]),
 				...(route.effortMarkers && effort !== undefined ? [THINKING_BINDING_BETA] : []),
+				...(options?.reasoning && effort === undefined ? [INTERLEAVED_THINKING_BETA] : []),
 			],
 			// A request that wants no cache (a compaction's) is no part of the conversation a warm process continues.
 			sessionId: options?.cacheRetention === "none" ? undefined : options?.sessionId,
@@ -158,36 +166,62 @@ function prepareTurn(
 	};
 }
 
-/** The fields of a request on `route` that Claude Code has no option for: its tools, output cap and thinking. */
+/** The fields of a request of `model`'s that Claude Code has no option for: its tools, output cap and thinking. */
 export function claudeExtraBody(
-	route: ClaudeCodeRoute,
+	{ claudeCodeRoute: route, maxTokens: mostTokens }: Pick<ClaudeCodeModel, "claudeCodeRoute" | "maxTokens">,
 	tools: readonly NativeToolDeclaration[],
-	{ maxTokens, reasoning }: Pick<SimpleStreamOptions, "maxTokens" | "reasoning"> = {},
+	options: Pick<SimpleStreamOptions, "maxTokens" | "reasoning" | "thinkingBudgets"> = {},
 ): Record<string, unknown> {
+	const { maxTokens, reasoning } = options;
 	const body = { tools, ...(maxTokens === undefined ? {} : { max_tokens: maxTokens }) };
 	const effort = requestedEffort(route, reasoning);
-	// Claude Code's own edits of old thinking are invalid without thinking.
-	if (effort === undefined) return { ...body, thinking: { type: "disabled" }, context_management: { edits: [] } };
-	const thinking = {
-		type: "adaptive",
-		...(reasoning ? { display: "summarized" } : {}),
-		...(route.effortMarkers ? { block_binding: { prefix_mismatch_behavior: "drop_block" } } : {}),
-	};
-	return {
-		...body,
-		// A model that takes its effort per message thinks adaptively, whatever Claude Code's row says.
-		...(route.adaptiveThinking || route.effortMarkers || !reasoning ? { thinking } : {}),
+	if (effort !== undefined) {
+		const thinking = {
+			type: "adaptive",
+			...(reasoning ? { display: "summarized" } : {}),
+			...(route.effortMarkers ? { block_binding: { prefix_mismatch_behavior: "drop_block" } } : {}),
+		};
 		// Where the request rewrite marks the effort per message, this one is part of the cached prompt: it never changes,
 		// and is the lowest, as an organization may cap the effort.
-		output_config: { effort: route.effortMarkers ? "low" : effort },
-	};
+		return { ...body, thinking, output_config: { effort: route.effortMarkers ? "low" : effort } };
+	}
+	// Claude Code's own edits of old thinking are invalid without thinking.
+	if (!reasoning) return { ...body, thinking: { type: "disabled" }, context_management: { edits: [] } };
+	return { ...body, ...budgetedThinking(reasoning, maxTokens, mostTokens, options.thinkingBudgets) };
 }
 
-/** The effort a request on `route` asks for; `undefined`: it doesn't think. */
+/** The effort a request on `route` asks for; `undefined`: it doesn't think, or by a budget. */
 function requestedEffort(route: ClaudeCodeRoute, reasoning: SimpleStreamOptions["reasoning"]): string | undefined {
-	if (reasoning) return reasoning === "minimal" ? "low" : reasoning;
+	if (reasoning) {
+		if (!route.adaptiveThinking) return undefined;
+		return reasoning === "minimal" ? "low" : reasoning;
+	}
 	// Models such as Opus 5.5 refuse `disabled`: the lowest adaptive effort comes closest.
 	return route.disabledThinking ? undefined : "low";
+}
+
+/** pi-ai's thinking budgets, in tokens. */
+const THINKING_BUDGETS = { minimal: 1024, low: 2048, medium: 8192, high: 16_384 };
+
+/** The least left for the answer beside the thinking, and the smallest budget Anthropic takes. */
+const MIN_TOKENS = 1024;
+
+/**
+ * Thinking of a model without adaptive thinking, by pi-ai's rules: the level's budget on top of the answer's `maxTokens`,
+ * within the model's `mostTokens`. Without an output cap Claude Code's own stands, which is above every budget here.
+ */
+function budgetedThinking(
+	level: NonNullable<SimpleStreamOptions["reasoning"]>,
+	maxTokens: number | undefined,
+	mostTokens: number,
+	budgets: SimpleStreamOptions["thinkingBudgets"],
+): Record<string, unknown> {
+	const budget = { ...THINKING_BUDGETS, ...budgets }[level === "xhigh" || level === "max" ? "high" : level];
+	const thinking = { type: "enabled", budget_tokens: budget, display: "summarized" };
+	if (maxTokens === undefined) return { thinking };
+	const max_tokens = Math.min(maxTokens + budget, mostTokens);
+	const budget_tokens = Math.min(budget, Math.max(MIN_TOKENS, max_tokens - MIN_TOKENS));
+	return { max_tokens, thinking: { ...thinking, budget_tokens } };
 }
 
 /** A diagnostic of a turn, stored with its answer. */

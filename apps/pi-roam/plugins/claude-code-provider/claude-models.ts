@@ -11,6 +11,7 @@ export const ClaudeCodeRoute = obj({
 	route: str(),
 	/** Tools may be added and removed in the middle of a conversation. */
 	nativeToolChanges: bool(),
+	/** It thinks by an effort; without it, by a budget of tokens. */
 	adaptiveThinking: bool(),
 	/** `thinking: { type: "disabled" }` is accepted. */
 	disabledThinking: bool(),
@@ -168,6 +169,13 @@ function hasNativeToolChanges(model: Model<Api> | undefined): boolean {
 	return compat?.supportsMidConvoToolChanges === true;
 }
 
+/** Whether pi-ai says `model` thinks by an effort, not by a budget of tokens. */
+function thinksAdaptively(model: Model<Api> | undefined): boolean {
+	// As in `hasNativeToolChanges`.
+	const compat = model?.compat as { readonly forceAdaptiveThinking?: boolean } | undefined;
+	return compat?.forceAdaptiveThinking === true;
+}
+
 /** Whether pi-ai says the effort of `model` is set per message. */
 function hasEffortMarkers(model: Model<Api> | undefined): boolean {
 	// As in `hasNativeToolChanges`.
@@ -179,7 +187,7 @@ function hasEffortMarkers(model: Model<Api> | undefined): boolean {
 export function claudeModelOfRow(row: ClaudeCatalogRow, anthropic: AnthropicModels): ClaudeCodeModel {
 	const id = canonicalModelId(row);
 	const known = anthropic.get(id);
-	const adaptiveThinking = row.supportsAdaptiveThinking === true;
+	const adaptiveThinking = row.supportsAdaptiveThinking === true || thinksAdaptively(known);
 	return {
 		...(known === undefined ? unknownModel(id, row) : knownModel(id, known)),
 		claudeCodeRoute: {

@@ -18,7 +18,7 @@ export type TurnRequestHistory = {
 	readonly precedingSystemMessages?: readonly (readonly WireMessage[] | undefined)[];
 	/** Pi's later system messages; `undefined` when its tool changes aren't sent natively. */
 	readonly systemInjections?: readonly SystemInjection[];
-	/** The effort asked for; `undefined`: no thinking. */
+	/** The effort asked for; `undefined`: no thinking, or by a budget. */
 	readonly effort?: {
 		readonly level: string;
 		/** The model takes it per message. */
@@ -35,7 +35,7 @@ export type RewrittenRequest = {
 	readonly betas: readonly string[];
 	/** What later requests repeat, stored with the answer. */
 	readonly systemMessages: SentSystemMessages;
-	/** The effort of its answer; `undefined` without thinking. */
+	/** The effort of its answer; `undefined` without thinking, or by a budget. */
 	readonly effort: string | undefined;
 };
 
@@ -63,7 +63,7 @@ export function rewriteTurnRequest(body: Buffer, history: TurnRequestHistory): R
 	}
 	restoreUserContent(received, frames);
 	const { conversation, sent } = systemMessagesOf(received, history);
-	// Without thinking no effort may be marked. The conversation keeps its marks for when it thinks again.
+	// Without an effort none may be marked. The conversation keeps its marks for when it thinks again.
 	const sendable = (messages: readonly WireMessage[]) =>
 		structuredClone(effort === undefined ? messages.flatMap(withoutEffort) : [...messages]);
 	const messages = [

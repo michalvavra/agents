@@ -124,7 +124,8 @@ describe("the Claude Code provider", () => {
 			assert.deepEqual(claudeCodeRoute, {
 				route: "default",
 				nativeToolChanges: true,
-				adaptiveThinking: false,
+				// Claude Code's row doesn't say; pi-ai knows.
+				adaptiveThinking: true,
 				disabledThinking: false,
 				effortMarkers: true,
 			});

@@ -11,7 +11,7 @@ import {
 	type SimpleStreamOptions,
 	type TranscriptContext,
 } from "@earendil-works/pi-ai";
-import { claudeCodeRouteOf, claudeModelOfRow, fallbackClaudeModels } from "../claude-models.ts";
+import { claudeModelOfRow, fallbackClaudeModels } from "../claude-models.ts";
 import {
 	claudeExtraBody,
 	createClaudeStreamProvider,
@@ -315,6 +315,14 @@ describe("the effort of a conversation's answers", () => {
 		assertKeepsPrefix(requests.at(-1)!, requests[0]!);
 	});
 
+	it("is none for a model that thinks by a budget", async (t) => {
+		const { requests, ask } = await conversation(t);
+		assert.equal(await ask("high", { model: MODELS.get("claude-haiku-4-5-20251001")! }), undefined);
+		const [request] = requests;
+		assert.deepEqual([request!.output_config, effortsIn(request!)], [undefined, []]);
+		assert.deepEqual(request!.thinking, { type: "enabled", budget_tokens: 16_384, display: "summarized" });
+	});
+
 	it("is added at the end of a conversation from before efforts were marked", async (t) => {
 		const command = await fakeClaudeCommand(await testFolder(t));
 		const { url, requests } = await fakeAnthropic(t);
@@ -348,11 +356,11 @@ describe("the effort of a conversation's answers", () => {
 });
 
 describe("the request fields Claude Code has no option for", () => {
-	const routeOf = (id: string) => claudeCodeRouteOf(MODELS.get(id)!);
+	const modelOf = (id: string) => MODELS.get(id)!;
 
 	it("ask for summarized adaptive thinking at the level's effort", () => {
 		const tools = [{ name: "mcp__pi__probe" }];
-		assert.deepEqual(claudeExtraBody(routeOf("claude-sonnet-5"), tools, { reasoning: "minimal", maxTokens: 9 }), {
+		assert.deepEqual(claudeExtraBody(modelOf("claude-sonnet-5"), tools, { reasoning: "minimal", maxTokens: 9 }), {
 			tools,
 			max_tokens: 9,
 			thinking: { type: "adaptive", display: "summarized" },
@@ -360,9 +368,38 @@ describe("the request fields Claude Code has no option for", () => {
 		});
 	});
 
+	it("ask for a budget of thinking, and no effort, where the model doesn't think adaptively", () => {
+		const haiku = modelOf("claude-haiku-4-5-20251001");
+		const ask = (options: Parameters<typeof claudeExtraBody>[2]) => claudeExtraBody(haiku, [], options);
+		const thinking = (budget_tokens: number) => ({ type: "enabled", budget_tokens, display: "summarized" });
+		assert.deepEqual(ask({ reasoning: "medium" }), { tools: [], thinking: thinking(8192) });
+		assert.deepEqual(ask({ reasoning: "max" }), { tools: [], thinking: thinking(16_384) });
+		assert.deepEqual(ask({ reasoning: "low", thinkingBudgets: { low: 4000 } }), {
+			tools: [],
+			thinking: thinking(4000),
+		});
+		// The budget comes on top of the answer's cap, within the model's own.
+		assert.deepEqual(ask({ reasoning: "low", maxTokens: 2000 }), {
+			tools: [],
+			max_tokens: 4048,
+			thinking: thinking(2048),
+		});
+		// Anthropic takes no budget under 1024.
+		assert.deepEqual(ask({ reasoning: "minimal", maxTokens: 9 }), {
+			tools: [],
+			max_tokens: 1033,
+			thinking: thinking(1024),
+		});
+		assert.deepEqual(ask({ reasoning: "high", maxTokens: haiku.maxTokens }), {
+			tools: [],
+			max_tokens: haiku.maxTokens,
+			thinking: thinking(16_384),
+		});
+	});
+
 	it("disable thinking where the model takes that", () => {
 		for (const id of ["claude-haiku-4-5-20251001", "claude-sonnet-5"]) {
-			assert.deepEqual(claudeExtraBody(routeOf(id), []), {
+			assert.deepEqual(claudeExtraBody(modelOf(id), []), {
 				tools: [],
 				thinking: { type: "disabled" },
 				context_management: { edits: [] },
@@ -377,13 +414,13 @@ describe("the request fields Claude Code has no option for", () => {
 			displayName: "Default",
 			description: "",
 		};
-		const routes = [
-			routeOf("claude-opus-5-5"),
-			routeOf("claude-fable-5-1"),
-			claudeModelOfRow(standIn, ANTHROPIC_MODELS).claudeCodeRoute,
+		const models = [
+			modelOf("claude-opus-5-5"),
+			modelOf("claude-fable-5-1"),
+			claudeModelOfRow(standIn, ANTHROPIC_MODELS),
 		];
-		for (const route of routes) {
-			assert.deepEqual(claudeExtraBody(route, []), {
+		for (const model of models) {
+			assert.deepEqual(claudeExtraBody(model, []), {
 				tools: [],
 				thinking: { type: "adaptive", block_binding: { prefix_mismatch_behavior: "drop_block" } },
 				output_config: { effort: "low" },
