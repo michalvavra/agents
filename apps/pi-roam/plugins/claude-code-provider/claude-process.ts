@@ -29,20 +29,6 @@ import { type RewrittenRequest, rewriteTurnRequest, type TurnRequestHistory } fr
 import { type FinishedTurn, type RelayedAnswer, turnOutcomeOf } from "./turn-outcome.ts";
 import { ClaudeTurnRelay, type RelayTurn } from "./turn-relay.ts";
 
-/** How long a process lives, warm or not: its account, settings and prompt cache go stale. */
-const PROCESS_MAX_AGE_MS = 5 * 60 * 1000;
-
-/**
- * The error of a turn whose process was closed under it, as by an apply of the plugin. The person didn't stop it, so Pi
- * must try again: "connection closed" is what its retry logic knows.
- */
-export const PROCESS_CLOSED_ERROR = "Claude Code connection closed: its process was ended before it answered";
-
-/** How long Claude Code may be silent within a turn. */
-const DEFAULT_TIMEOUT_MS = 180_000;
-
-const ANTHROPIC_URL = "https://api.anthropic.com";
-
 /** One request of Pi's. */
 export type ClaudeTurnInput = TurnRequestHistory & {
 	/** The route Claude Code takes with `--model`. */
@@ -95,26 +81,10 @@ export type ClaudeLaunchPlan = {
 	readonly fingerprint: string;
 };
 
-/** `value` as JSON that is the same for the same data, whatever its keys' order. */
-function canonicalJson(value: unknown): string {
-	if (value === undefined) return "null";
-	if (value === null || typeof value !== "object") return JSON.stringify(value);
-	if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
-	const fields = Object.entries(value)
-		.filter(([, field]) => field !== undefined)
-		.sort(([left], [right]) => (left < right ? -1 : 1))
-		.map(([key, field]) => `${JSON.stringify(key)}:${canonicalJson(field)}`);
-	return `{${fields.join(",")}}`;
-}
+/** How long Claude Code may be silent within a turn. */
+const DEFAULT_TIMEOUT_MS = 180_000;
 
-function digestOf(value: unknown): string {
-	return createHash("sha256").update(canonicalJson(value)).digest("hex");
-}
-
-/** A digest of the history `frames` are, without what differs between an answer as it came and as it is replayed. */
-function historyDigest(frames: readonly NativeFrame[]): string {
-	return digestOf(frames.map(({ type, message: { role, content } }) => ({ type, role, content })));
-}
+const ANTHROPIC_URL = "https://api.anthropic.com";
 
 /** How `input`'s process starts. Throws for an environment that overrides Claude Code's login. */
 export function planClaudeLaunch(input: ClaudeTurnInput): ClaudeLaunchPlan {
@@ -127,80 +97,14 @@ export function planClaudeLaunch(input: ClaudeTurnInput): ClaudeLaunchPlan {
 	return { ...plan, fingerprint: digestOf({ ...plan, command, extraBody, manifest, model, systemPrompt }) };
 }
 
-/** The arguments of a process that answers as `model` and runs nothing of its own. */
-function launchArguments(model: string, files: { system: string; settings: string }, mcpConfig: object): string[] {
-	return [
-		"-p",
-		"--model",
-		model,
-		"--input-format",
-		"stream-json",
-		"--output-format",
-		"stream-json",
-		"--verbose",
-		"--include-partial-messages",
-		"--tools",
-		"",
-		"--system-prompt-file",
-		files.system,
-		"--settings",
-		files.settings,
-		"--setting-sources",
-		"",
-		"--strict-mcp-config",
-		"--disable-slash-commands",
-		"--max-turns",
-		"1",
-		"--permission-mode",
-		"dontAsk",
-		"--no-session-persistence",
-		"--mcp-config",
-		JSON.stringify(mcpConfig),
-	];
-}
+/** How long a process lives, warm or not: its account, settings and prompt cache go stale. */
+const PROCESS_MAX_AGE_MS = 5 * 60 * 1000;
 
-/** The text of an error Claude Code printed as an answer; `undefined` for a real answer. */
-function printedErrorText({ message, error }: Extract<NativeOutputEvent, { type: "assistant" }>): string | undefined {
-	if (!error && !message.error) return undefined;
-	return message.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
-}
-
-/** Whether `result` names the messages it answers, and `uuid` is none of them: an earlier turn's, come late. */
-function answersAnotherMessage(result: NativeResult, uuid: string): boolean {
-	const ids = result.user_message_uuids;
-	return Array.isArray(ids) && ids.length > 0 && !ids.includes(uuid);
-}
-
-/** What `turn` did, for the turn's outcome. */
-function relayedAnswerOf(turn: RelayTurn): RelayedAnswer {
-	if (!turn.used) return { kind: "unused" };
-	return {
-		kind: "used",
-		status: turn.status,
-		message: turn.capture.message,
-		complete: turn.capture.complete,
-		errorType: turn.capture.error?.type,
-		errorText: turn.errorText(),
-		failure: turn.failure,
-		upstreamFailed: turn.upstreamFailed,
-		denied: turn.denied,
-	};
-}
-
-/** How the process ended. */
-type ProcessExit =
-	| { readonly kind: "exited"; readonly code: number | null; readonly signal: string | null }
-	| { readonly kind: "notStarted"; readonly error: Error };
-
-async function exitOf(child: ChildProcess): Promise<ProcessExit> {
-	try {
-		// Rejects with the process's `error` event; `exit` has these two arguments.
-		const [code, signal] = (await once(child, "exit")) as [number | null, string | null];
-		return { kind: "exited", code, signal };
-	} catch (error) {
-		return { kind: "notStarted", error: error instanceof Error ? error : new Error(String(error)) };
-	}
-}
+/**
+ * The error of a turn whose process was closed under it, as by an apply of the plugin. The person didn't stop it, so Pi
+ * must try again: "connection closed" is what its retry logic knows.
+ */
+export const PROCESS_CLOSED_ERROR = "Claude Code connection closed: its process was ended before it answered";
 
 /** A running Claude Code process; see the file's head. */
 export class ClaudeProcess {
@@ -490,8 +394,101 @@ export class ClaudeProcess {
 	}
 }
 
-/** How much of a line that is no event an error quotes. */
-const QUOTED_LINE_CHARS = 300;
+/** The arguments of a process that answers as `model` and runs nothing of its own. */
+function launchArguments(model: string, files: { system: string; settings: string }, mcpConfig: object): string[] {
+	return [
+		"-p",
+		"--model",
+		model,
+		"--input-format",
+		"stream-json",
+		"--output-format",
+		"stream-json",
+		"--verbose",
+		"--include-partial-messages",
+		"--tools",
+		"",
+		"--system-prompt-file",
+		files.system,
+		"--settings",
+		files.settings,
+		"--setting-sources",
+		"",
+		"--strict-mcp-config",
+		"--disable-slash-commands",
+		"--max-turns",
+		"1",
+		"--permission-mode",
+		"dontAsk",
+		"--no-session-persistence",
+		"--mcp-config",
+		JSON.stringify(mcpConfig),
+	];
+}
+
+/** How the process ended. */
+type ProcessExit =
+	| { readonly kind: "exited"; readonly code: number | null; readonly signal: string | null }
+	| { readonly kind: "notStarted"; readonly error: Error };
+
+async function exitOf(child: ChildProcess): Promise<ProcessExit> {
+	try {
+		// Rejects with the process's `error` event; `exit` has these two arguments.
+		const [code, signal] = (await once(child, "exit")) as [number | null, string | null];
+		return { kind: "exited", code, signal };
+	} catch (error) {
+		return { kind: "notStarted", error: error instanceof Error ? error : new Error(String(error)) };
+	}
+}
+
+/** What `turn` did, for the turn's outcome. */
+function relayedAnswerOf(turn: RelayTurn): RelayedAnswer {
+	if (!turn.used) return { kind: "unused" };
+	return {
+		kind: "used",
+		status: turn.status,
+		message: turn.capture.message,
+		complete: turn.capture.complete,
+		errorType: turn.capture.error?.type,
+		errorText: turn.errorText(),
+		failure: turn.failure,
+		upstreamFailed: turn.upstreamFailed,
+		denied: turn.denied,
+	};
+}
+
+/** The text of an error Claude Code printed as an answer; `undefined` for a real answer. */
+function printedErrorText({ message, error }: Extract<NativeOutputEvent, { type: "assistant" }>): string | undefined {
+	if (!error && !message.error) return undefined;
+	return message.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
+}
+
+/** Whether `result` names the messages it answers, and `uuid` is none of them: an earlier turn's, come late. */
+function answersAnotherMessage(result: NativeResult, uuid: string): boolean {
+	const ids = result.user_message_uuids;
+	return Array.isArray(ids) && ids.length > 0 && !ids.includes(uuid);
+}
+
+/** A digest of the history `frames` are, without what differs between an answer as it came and as it is replayed. */
+function historyDigest(frames: readonly NativeFrame[]): string {
+	return digestOf(frames.map(({ type, message: { role, content } }) => ({ type, role, content })));
+}
+
+function digestOf(value: unknown): string {
+	return createHash("sha256").update(canonicalJson(value)).digest("hex");
+}
+
+/** `value` as JSON that is the same for the same data, whatever its keys' order. */
+function canonicalJson(value: unknown): string {
+	if (value === undefined) return "null";
+	if (value === null || typeof value !== "object") return JSON.stringify(value);
+	if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+	const fields = Object.entries(value)
+		.filter(([, field]) => field !== undefined)
+		.sort(([left], [right]) => (left < right ? -1 : 1))
+		.map(([key, field]) => `${JSON.stringify(key)}:${canonicalJson(field)}`);
+	return `{${fields.join(",")}}`;
+}
 
 /** One process's events, in order, until its output ends. */
 export class NativeEventQueue {
@@ -550,6 +547,9 @@ export class NativeEventQueue {
 		}
 	}
 }
+
+/** How much of a line that is no event an error quotes. */
+const QUOTED_LINE_CHARS = 300;
 
 /** The event `line` is. Throws, quoting its start, for anything but JSON. */
 function parseNativeEvent(line: string): NativeOutputEvent {
