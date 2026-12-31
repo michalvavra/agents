@@ -1,27 +1,36 @@
 // The server's live Claude Code catalog: the CLI's status and the models it offers, one for the whole Pi. A refresh
 // asks for the status, then the models, and its state never takes a working model away because a refresh is under way
 // or failed (`nextCatalogState`). It is shared: whoever asks meanwhile waits for the same one, and it runs to its end
-// whether or not they still wait; only the catalog's own end or the deadline stops it. Until the first refresh ends, the
-// catalog is the one listed last, from Pi's cache folder (`saved-catalog.ts`): a turn asked again after an apply needs
-// its model there.
+// whether or not they still wait; only the catalog's own end or the deadline stops it.
+//
+// The list Claude Code gave last is kept as a file in Pi's cache folder. Until the first refresh ends, the catalog is
+// that one: a turn asked again after an apply or a restart needs its model there, the built-in fallback models lack the
+// newest ones, and Pi ends a turn whose model isn't listed. The file holds Claude Code's own rows, so prices and limits
+// are always pi-ai's of today, and the plan, but not the account.
 
+import { join } from "node:path";
 import {
-	type EpochMs,
+	arr,
+	checkValue,
+	EpochMs,
 	epochNow,
 	type FacetHost,
 	method,
 	obj,
+	opt,
 	type PiRoamPrincipal,
 	PluginError,
 	type Problem,
 	reportError,
+	type Static,
+	str,
 	unknown,
 	type Writable,
 } from "@earendil-works/pi-roam/v1";
 import { ModelCatalog, ModelId, ModelsRefreshedAt } from "@earendil-works/pi-roam/v1/providers";
 import { loadProvider, ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { ModelRows, modelDefinition, modelInfo, modelRows } from "@earendil-works/pi-roam/v1/server/providers";
-import type { JsonCacheFile } from "../../shared/json-cache-file.ts";
+import { JsonCacheFile } from "../../shared/json-cache-file.ts";
 import { redactedErrorText } from "../../shared/secret-redaction.ts";
 import {
 	CLAUDE_INSTALL_HINT,
@@ -35,14 +44,15 @@ import {
 } from "./claude-cli.ts";
 import {
 	type AnthropicModels,
+	type ClaudeCatalogRow,
 	type ClaudeCodeModel,
+	claudeCatalogRowOf,
 	claudeModelsOfRows,
 	fallbackClaudeModels,
 } from "./claude-models.ts";
 import { ClaudeCodeCliStatus } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { claudeCodeProviderPlugin } from "./plugin.ts";
-import { type SavedClaudeCatalog, savedCatalogFile } from "./saved-catalog.ts";
 
 /** How long a whole refresh may take: its three CLI commands have 20 s each. */
 const REFRESH_DEADLINE_MS = 60_000;
@@ -339,4 +349,30 @@ export function serveClaudeCatalog(host: FacetHost<PiRoamPrincipal>): void {
 			},
 		};
 	});
+}
+
+const StoredCatalog = obj({
+	rows: arr(unknown()),
+	refreshedAt: EpochMs,
+	plan: opt(str()),
+	planTier: opt(str()),
+});
+
+/** A catalog Claude Code listed: its rows, when, and the subscription it was for. */
+export type SavedClaudeCatalog = Omit<Static<typeof StoredCatalog>, "rows"> & {
+	readonly rows: readonly ClaudeCatalogRow[];
+};
+
+/** The catalog in what was `stored`; `undefined` for anything else, or without a usable row. */
+function savedCatalogOf(stored: unknown): SavedClaudeCatalog | undefined {
+	if (checkValue(StoredCatalog, stored) !== undefined) return undefined;
+	// Checked; each row is checked next.
+	const catalog = stored as Static<typeof StoredCatalog>;
+	const rows = catalog.rows.flatMap((row) => claudeCatalogRowOf(row) ?? []);
+	return rows.length === 0 ? undefined : { ...catalog, rows };
+}
+
+/** The saved catalog's file under Pi's `cacheDir`. */
+export function savedCatalogFile(cacheDir: string): JsonCacheFile<SavedClaudeCatalog> {
+	return new JsonCacheFile(join(cacheDir, claudeCodeProviderPlugin.name, "catalog.json"), savedCatalogOf);
 }
