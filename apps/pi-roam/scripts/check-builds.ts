@@ -11,23 +11,6 @@ import { type AppApi, type BuildOptions, buildFacet, discoverPlugins } from "@ea
 
 type FacetKinds = Readonly<Record<string, Pick<BuildOptions, "hostPackages" | "platform">>>;
 
-/** The installed Pi Roam's real folder, from the nearest `node_modules` above `from` (pnpm hoists it to the root's). */
-async function findPiRoamFolder(from: string): Promise<string> {
-	for (let folder = from; ; folder = dirname(folder)) {
-		const candidate = join(folder, "node_modules", "@earendil-works", "pi-roam");
-		if (existsSync(join(candidate, "package.json"))) return realpath(candidate);
-		if (folder === dirname(folder)) throw new Error(`No node_modules above ${from} has @earendil-works/pi-roam.`);
-	}
-}
-
-/** Pi Roam's facet kinds and API rules, which its package doesn't export: read from its files. */
-async function loadBuildRules(): Promise<{ kinds: FacetKinds; api: AppApi }> {
-	const source = join(await findPiRoamFolder(import.meta.dirname), "dist", "src");
-	const app = (await import(pathToFileURL(join(source, "app.js")).href)) as { KINDS: FacetKinds };
-	const install = (await import(pathToFileURL(join(source, "install.js")).href)) as { PLUGIN_API: AppApi };
-	return { kinds: app.KINDS, api: install.PLUGIN_API };
-}
-
 /** Builds every facet of `repository`'s plugins, printing each one's result. Answers how many failed. */
 async function checkPluginBuilds(repository: string): Promise<number> {
 	const { kinds, api } = await loadBuildRules();
@@ -55,6 +38,23 @@ async function checkPluginBuilds(repository: string): Promise<number> {
 		return failures;
 	} finally {
 		await rm(root, { recursive: true, force: true });
+	}
+}
+
+/** Pi Roam's facet kinds and API rules, which its package doesn't export: read from its files. */
+async function loadBuildRules(): Promise<{ kinds: FacetKinds; api: AppApi }> {
+	const source = join(await findPiRoamFolder(import.meta.dirname), "dist", "src");
+	const app = (await import(pathToFileURL(join(source, "app.js")).href)) as { KINDS: FacetKinds };
+	const install = (await import(pathToFileURL(join(source, "install.js")).href)) as { PLUGIN_API: AppApi };
+	return { kinds: app.KINDS, api: install.PLUGIN_API };
+}
+
+/** The installed Pi Roam's real folder, from the nearest `node_modules` above `from` (pnpm hoists it to the root's). */
+async function findPiRoamFolder(from: string): Promise<string> {
+	for (let folder = from; ; folder = dirname(folder)) {
+		const candidate = join(folder, "node_modules", "@earendil-works", "pi-roam");
+		if (existsSync(join(candidate, "package.json"))) return realpath(candidate);
+		if (folder === dirname(folder)) throw new Error(`No node_modules above ${from} has @earendil-works/pi-roam.`);
 	}
 }
 
