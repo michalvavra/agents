@@ -3,8 +3,7 @@
 import { contribute, defineFacet } from "@earendil-works/pi-roam/v1";
 import { serveRequestTypes } from "@earendil-works/pi-roam/v1/server";
 import { serveAccountStore } from "./account-store.ts";
-import { ConnectionRegistry } from "./connection-registry.ts";
-import { serveConnection } from "./connection-server.ts";
+import { ConnectionRegistry, serveConnection } from "./connection-server.ts";
 import { SendApproval, WriteApproval } from "./contract.ts";
 import { microsoft365Plugin } from "./plugin.ts";
 import { serveSignInMove } from "./sign-in-move.ts";

@@ -1,6 +1,6 @@
 // Signing in at Microsoft (OAuth 2.0 authorization code with PKCE) and refreshing a sign-in. The browser comes back to
 // a listener on this machine, at the redirect address registered for the app. That listener holds a port, so whoever
-// makes a flow closes it (`connection-registry.ts`). Microsoft is asked for tokens with the code a browser brought back,
+// makes a flow closes it (`connection-server.ts`). Microsoft is asked for tokens with the code a browser brought back,
 // or with the refresh token kept; its refusal is told by its code alone.
 
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
