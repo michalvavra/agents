@@ -113,7 +113,9 @@ export function fakeAgyRun(t: TestContext, mode = "", timings: Partial<AgyTiming
 		release: () => fs.writeFileSync(releaseFile, ""),
 		/** What the stand-in logged under `kind`, in order. */
 		logged: <K extends keyof FakeLog>(kind: K): FakeLog[K][] => {
-			const lines = fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n") : [];
+			const written = fs.existsSync(log) ? fs.readFileSync(log, "utf8") : "";
+			// What follows the last line break is a line the stand-in is still writing.
+			const lines = written.split("\n").slice(0, -1);
 			return lines
 				.map((line) => JSON.parse(line) as FakeLog)
 				.filter((entry) => kind in entry)
