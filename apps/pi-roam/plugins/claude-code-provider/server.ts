@@ -28,9 +28,8 @@ import { SubscriptionSources } from "../usage/sources.ts";
 import { ClaudeCatalog, serveClaudeCatalog } from "./claude-catalog.ts";
 import { claudeWorkerEnvironment } from "./claude-environment.ts";
 import { CLAUDE_USAGE_SOURCE } from "./claude-usage.ts";
-import { cliStatusHint } from "./cli-status-hint.ts";
 import { type ClaudeCodeCliStatus, ClaudeCodeProviderKind } from "./contract.ts";
-import { messages } from "./messages.ts";
+import { cliStatusHint, messages } from "./messages.ts";
 import { CLAUDE_CODE_PROVIDER_ID, CLAUDE_CODE_PROVIDER_NAME } from "./own.ts";
 import { claudeCodeProviderPlugin } from "./plugin.ts";
 

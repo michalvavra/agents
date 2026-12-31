@@ -12,9 +12,8 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { ModelsRefreshedRow, ModelsRow, PromptCacheSettings } from "@earendil-works/pi-roam/v1/web/providers";
 import styles from "./claude-code-provider-settings.module.css";
-import { cliStatusHint } from "./cli-status-hint.ts";
 import type { ClaudeCodeCliStatus, ClaudeCodeProviderKind } from "./contract.ts";
-import { messages } from "./messages.ts";
+import { cliStatusHint, messages } from "./messages.ts";
 
 /** What the status line reads. */
 export const CLAUDE_CODE_STATUS_READ = ["info", "cliStatus"] as const;

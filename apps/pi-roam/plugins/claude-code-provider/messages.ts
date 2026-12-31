@@ -1,5 +1,8 @@
-// The texts of the Claude Code provider's status line, Settings part and refusals.
+// The texts of the Claude Code provider's status line, Settings part and refusals, and which one says what a person
+// should do about the CLI's status: install Claude Code, or log in. That is one rule for the Settings part and for a
+// refused request, so neither sends someone without the CLI to `claude auth login`.
 
+import type { ClaudeCodeCliStatus } from "./contract.ts";
 import { claudeCodeProviderPlugin } from "./plugin.ts";
 
 /** The plugin's texts, by key. */
@@ -29,3 +32,9 @@ export const messages = claudeCodeProviderPlugin.messages({
 		refreshFailed: "Claude Code's models couldn't be refreshed.",
 	},
 });
+
+/** The message key of what to do about `status`; `undefined` when nothing is, or `detail` says what went wrong. */
+export function cliStatusHint(status: ClaudeCodeCliStatus): "installInstructions" | "loginInstructions" | undefined {
+	if (status.checking || status.loggedIn || status.diagnostic === true) return undefined;
+	return status.available ? "loginInstructions" : "installInstructions";
+}
