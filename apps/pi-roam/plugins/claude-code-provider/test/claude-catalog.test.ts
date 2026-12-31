@@ -1,6 +1,6 @@
 // The catalog's steps: which event offers, keeps or takes away models. And what a saved catalog's file has to hold:
 // anything else counts as none, so the catalog starts as without one. A refresh of the served catalog is in
-// `server.test.ts`.
+// `server.process.ts`.
 
 import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
@@ -19,6 +19,7 @@ import {
 } from "../claude-catalog.ts";
 import type { ClaudeCliCheck } from "../claude-cli.ts";
 import { claudeModelOfRow, fallbackClaudeModels } from "../claude-models.ts";
+import { cliStatusHint } from "../messages.ts";
 import { ANTHROPIC_MODELS, testFolder } from "./claude-fixture.ts";
 
 const FALLBACK = fallbackClaudeModels(ANTHROPIC_MODELS);
@@ -123,6 +124,15 @@ describe("the CLI status shown", () => {
 		assert.deepEqual(cliStatusOf(after(checked(BROKEN))), broken);
 		const { detail, diagnostic } = cliStatusOf(after(failed));
 		assert.deepEqual([detail, diagnostic], ["network down", true]);
+	});
+
+	it("says how to install a missing CLI and how to log in to a logged-out one, and nothing otherwise", () => {
+		const hintAfter = (...events: ClaudeCatalogEvent[]) => cliStatusHint(cliStatusOf(after(...events)));
+		assert.equal(hintAfter(), undefined, "the first check still runs");
+		assert.equal(hintAfter(checked({ kind: "missing" })), "installInstructions");
+		assert.equal(hintAfter(checked({ kind: "signedOut", command: "/bin/claude" })), "loginInstructions");
+		assert.equal(hintAfter(checked(SIGNED_IN)), undefined);
+		assert.equal(hintAfter(checked(BROKEN)), undefined, "its detail says it");
 	});
 });
 

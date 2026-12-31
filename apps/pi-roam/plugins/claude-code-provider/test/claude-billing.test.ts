@@ -1,5 +1,5 @@
 // The usage-credit guard: off unless a person allows credits, and errors Pi never retries. Pure; a charged turn is in
-// `turn-outcome.test.ts`, and one through a process in `claude-process-pool.test.ts`.
+// `turn-outcome.test.ts`, and one through a process in `claude-process-pool.process.ts`.
 
 import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";

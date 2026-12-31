@@ -134,13 +134,15 @@ describe("model discovery", () => {
 		for (const name of PRIVACY_FLAGS) assert.equal(got[name], undefined, name);
 	});
 
-	for (const name of PRIVACY_FLAGS) {
-		it(`honors inherited ${name}`, async (t) => {
-			const { values, got } = await discover(t, { [name]: "1" });
-			assert.deepEqual(values, PUBLIC_MODELS);
-			assert.equal(got[name], "1");
-		});
-	}
+	it("honors each inherited privacy flag", async (t) => {
+		await Promise.all(
+			PRIVACY_FLAGS.map(async (name) => {
+				const { values, got } = await discover(t, { [name]: "1" });
+				assert.deepEqual(values, PUBLIC_MODELS, name);
+				assert.equal(got[name], "1");
+			}),
+		);
+	});
 
 	it("keeps privacy values as they are, zero included", async (t) => {
 		assert.equal((await discover(t, { DISABLE_TELEMETRY: "0" })).got.DISABLE_TELEMETRY, "0");

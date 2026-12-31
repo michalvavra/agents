@@ -13,21 +13,21 @@ import {
 import { fakeTurn, testPool, userFrame } from "./claude-fixture.ts";
 
 describe("Claude Code's environment", () => {
-	for (const name of [
-		"ANTHROPIC_AUTH_TOKEN",
-		"ANTHROPIC_BASE_URL",
-		"ANTHROPIC_FOUNDRY_API_KEY",
-		"CLAUDE_CODE_USE_BEDROCK",
-		"CLAUDE_CODE_USE_VERTEX",
-		"CLAUDE_CODE_USE_FOUNDRY",
-	]) {
-		it(`refuses ${name} for model discovery and requests`, async (t) => {
+	it("refuses another login, address or backend for model discovery and requests", async (t) => {
+		for (const name of [
+			"ANTHROPIC_AUTH_TOKEN",
+			"ANTHROPIC_BASE_URL",
+			"ANTHROPIC_FOUNDRY_API_KEY",
+			"CLAUDE_CODE_USE_BEDROCK",
+			"CLAUDE_CODE_USE_VERTEX",
+			"CLAUDE_CODE_USE_FOUNDRY",
+		]) {
 			const env = { [name]: "1", ANTHROPIC_API_KEY: "pi-test-dummy" };
 			const refused = new RegExp(`refuses conflicting auth/backend overrides: ${name}$`, "u");
 			await assert.rejects(discoverClaudeCatalog(env), refused);
 			await assert.rejects(testPool(t).run(fakeTurn("unused", [userFrame("hi")], { env })), refused);
-		});
-	}
+		}
+	});
 
 	it("takes a backend switched off for what it says", () => {
 		assert.equal(claudeTurnEnvironment({ CLAUDE_CODE_USE_BEDROCK: "0" }, undefined).CLAUDE_CODE_USE_BEDROCK, "0");

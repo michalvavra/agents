@@ -29,16 +29,29 @@ export async function testFolder(t: TestContext): Promise<string> {
 	return folder;
 }
 
+/** The variables each test set, as they were before it. */
+const environmentsBefore = new WeakMap<TestContext, Map<string, string | undefined>>();
+
 /** Sets variables of this process, which a server facet reads, until the test ends. */
 export function setTestEnvironment(t: TestContext, values: Record<string, string>): void {
-	const before = Object.keys(values).map((name) => [name, process.env[name]] as const);
-	Object.assign(process.env, values);
-	t.after(() => {
-		for (const [name, value] of before) {
-			if (value === undefined) delete process.env[name];
-			else process.env[name] = value;
-		}
-	});
+	let before = environmentsBefore.get(t);
+	if (before === undefined) {
+		const kept = new Map<string, string | undefined>();
+		// Once for the whole test: its hooks run in the order they were made, so one per call would end with the
+		// value a variable had between two changes.
+		t.after(() => {
+			for (const [name, value] of kept) {
+				if (value === undefined) delete process.env[name];
+				else process.env[name] = value;
+			}
+		});
+		environmentsBefore.set(t, kept);
+		before = kept;
+	}
+	for (const [name, value] of Object.entries(values)) {
+		if (!before.has(name)) before.set(name, process.env[name]);
+		process.env[name] = value;
+	}
 }
 
 /** Waits until file `path` exists. */

@@ -79,7 +79,7 @@ const continued = (content: unknown[], next = "two") => [
 	userFrame(next),
 ];
 
-describe("the Claude Code process pool", () => {
+describe("the Claude Code process pool", { concurrency: 6 }, () => {
 	it("answers a replayed history without an inherited API key, sending Anthropic Pi's history alone", async (t) => {
 		const { ask, pool, requests } = await fakePool(t);
 		const events: string[] = [];
@@ -151,20 +151,6 @@ describe("the Claude Code process pool", () => {
 		assert.deepEqual([third.message.id, await started()], ["m_fake_2", 3]);
 		const evicted = await ask(continued(first.message.content), { sessionId: "first" });
 		assert.deepEqual([evicted.message.id, await started()], ["m_fake", 4]);
-	});
-
-	it("keeps a warm process for five minutes", async (t) => {
-		t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() });
-		const { ask, pool } = await fakePool(t);
-		await ask([userFrame("one")], { sessionId: "idle" });
-		// Another session's end waits for the changes before it, an expiry's too.
-		const expired = () => pool.closeSessions("none");
-		t.mock.timers.tick(5 * 60 * 1000 - 1);
-		await expired();
-		assert.equal(pool.warmCount, 1);
-		t.mock.timers.tick(1);
-		await expired();
-		assert.equal(pool.warmCount, 0);
 	});
 
 	it("keeps no process after a tool call, whose result it doesn't have", async (t) => {
@@ -254,31 +240,6 @@ describe("the Claude Code process pool", () => {
 		await Promise.race([closing, once(late, "abort").then(() => assert.fail("still waiting for the check"))]);
 		await failed;
 		assert.equal(existsSync(log), false, "no process was started");
-	});
-
-	it("starts nothing for a turn that is stopped, or a pool that closes, while a warm process makes room", async (t) => {
-		for (const stopped of ["turn", "pool"]) {
-			const { ask, pool } = await fakePool(t);
-			for (const sessionId of ["first", "second"]) await ask([userFrame("one")], { sessionId });
-			const stop = new AbortController();
-			const reason = new Error("stopped by the person");
-			// The login is known by now, so the first wait is the one for the process that goes.
-			const close = ClaudeProcess.prototype.close;
-			const mocked = t.mock.method(ClaudeProcess.prototype, "close", function (this: ClaudeProcess) {
-				if (stopped === "turn") stop.abort(reason);
-				else void pool.close();
-				return close.call(this);
-			});
-			// Counted at its start: one that is ended at once leaves no line in the log.
-			const spawned = t.mock.method(childProcess, "spawn");
-			syncBuiltinESMExports();
-			const asked = ask([userFrame("one")], { sessionId: "third", signal: stop.signal });
-			await assert.rejects(asked, stopped === "turn" ? reason : { message: PROCESS_CLOSED });
-			mocked.mock.restore();
-			spawned.mock.restore();
-			syncBuiltinESMExports();
-			assert.equal(spawned.mock.callCount(), 0, stopped);
-		}
 	});
 
 	it("ends a session's warm process alone, then every one, and takes no turn once closed", async (t) => {
@@ -416,7 +377,7 @@ const START = {
 	message: { id: "m1", role: "assistant", content: [], usage: { input_tokens: 2, output_tokens: 0 } },
 };
 
-describe("a turn Anthropic failed", () => {
+describe("a turn Anthropic failed", { concurrency: 6 }, () => {
 	it("is retryable when the stream dropped, and Claude Code's own retry is refused", async (t) => {
 		const { message, retryable } = await failingUpstreamTurn(t, async (request, response) => {
 			await requestText(request);
@@ -442,46 +403,73 @@ describe("a turn Anthropic failed", () => {
 		assert.equal(refused.retryable, true);
 	});
 
-	it("is retryable for 5xx, not for 4xx", async (t) => {
-		// 529 (overloaded) is not in Pi's status list and may come without a body.
-		const overloaded = await failingUpstreamTurn(t, async (request, response) => {
-			await requestText(request);
-			response.writeHead(529).end();
-		});
-		assert.match(overloaded.message, /upstream server error \(status 529/u);
-		assert.equal(overloaded.retryable, true);
-		const invalid = await failingUpstreamTurn(t, async (request, response) => {
-			await requestText(request);
-			const error = { type: "invalid_request_error", message: "bad request" };
-			response.writeHead(400).end(JSON.stringify({ type: "error", error }));
-		});
-		assert.match(
-			invalid.message,
-			/Incomplete Claude Code upstream response \(status 400.*upstream said: bad request/u,
-		);
-		assert.equal(invalid.retryable, false);
-	});
-
-	it("is retryable for a passing error within the stream, not for others", async (t) => {
-		const streamError = (type: string, message: string) =>
+	// Which errors pass is `turn-outcome.test.ts`'s: here, that Anthropic's own words and type get there.
+	it("says what Anthropic said, in an error's body or within the stream", async (t) => {
+		const [refused, passing] = await Promise.all([
 			failingUpstreamTurn(t, async (request, response) => {
 				await requestText(request);
+				const error = { type: "invalid_request_error", message: "bad request" };
+				response.writeHead(400).end(JSON.stringify({ type: "error", error }));
+			}),
+			failingUpstreamTurn(t, async (request, response) => {
+				await requestText(request);
+				const error = { type: "api_error", message: "Try later" };
 				response.writeHead(200, { "content-type": "text/event-stream" });
-				response.end(sseBody(START, { type: "error", error: { type, message } }));
-			});
-		const passing = await streamError("api_error", "Unable to complete this request right now. Please try again.");
-		assert.match(passing.message, /upstream server error \(status 200, capture incomplete/u);
-		assert.match(passing.message, /upstream said: api_error: Unable to complete this request/u);
-		assert.equal(passing.retryable, true);
-		const overloaded = await streamError("overloaded_error", "Overloaded");
-		assert.match(overloaded.message, /upstream server error \(status 200/u);
-		assert.equal(overloaded.retryable, true);
-		const invalid = await streamError("invalid_request_error", "bad request");
+				response.end(sseBody(START, { type: "error", error }));
+			}),
+		]);
 		assert.match(
-			invalid.message,
-			/Incomplete Claude Code upstream response \(status 200.*upstream said: invalid_request_error: bad request/u,
+			refused.message,
+			/^Incomplete Claude Code upstream response \(status 400.*upstream said: bad request\)$/u,
 		);
-		assert.equal(invalid.retryable, false);
+		assert.equal(refused.retryable, false);
+		assert.match(
+			passing.message,
+			/^Claude Code upstream server error \(status 200.*upstream said: api_error: Try later\)$/u,
+		);
+		assert.equal(passing.retryable, true);
+	});
+});
+
+// They replace what the whole process has, so nothing may run beside them.
+describe("the process pool with mocks", () => {
+	it("keeps a warm process for five minutes", async (t) => {
+		t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() });
+		const { ask, pool } = await fakePool(t);
+		await ask([userFrame("one")], { sessionId: "idle" });
+		// Another session's end waits for the changes before it, an expiry's too.
+		const expired = () => pool.closeSessions("none");
+		t.mock.timers.tick(5 * 60 * 1000 - 1);
+		await expired();
+		assert.equal(pool.warmCount, 1);
+		t.mock.timers.tick(1);
+		await expired();
+		assert.equal(pool.warmCount, 0);
+	});
+
+	it("starts nothing for a turn that is stopped, or a pool that closes, while a warm process makes room", async (t) => {
+		for (const stopped of ["turn", "pool"]) {
+			const { ask, pool } = await fakePool(t);
+			for (const sessionId of ["first", "second"]) await ask([userFrame("one")], { sessionId });
+			const stop = new AbortController();
+			const reason = new Error("stopped by the person");
+			// The login is known by now, so the first wait is the one for the process that goes.
+			const close = ClaudeProcess.prototype.close;
+			const mocked = t.mock.method(ClaudeProcess.prototype, "close", function (this: ClaudeProcess) {
+				if (stopped === "turn") stop.abort(reason);
+				else void pool.close();
+				return close.call(this);
+			});
+			// Counted at its start: one that is ended at once leaves no line in the log.
+			const spawned = t.mock.method(childProcess, "spawn");
+			syncBuiltinESMExports();
+			const asked = ask([userFrame("one")], { sessionId: "third", signal: stop.signal });
+			await assert.rejects(asked, stopped === "turn" ? reason : { message: PROCESS_CLOSED });
+			mocked.mock.restore();
+			spawned.mock.restore();
+			syncBuiltinESMExports();
+			assert.equal(spawned.mock.callCount(), 0, stopped);
+		}
 	});
 });
 

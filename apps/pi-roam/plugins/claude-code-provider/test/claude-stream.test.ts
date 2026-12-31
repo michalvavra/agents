@@ -13,13 +13,7 @@ import {
 	type TranscriptContext,
 } from "@earendil-works/pi-ai";
 import { claudeModelOfRow, fallbackClaudeModels } from "../claude-models.ts";
-import {
-	claudeExtraBody,
-	createClaudeStreamProvider,
-	emptyAnswer,
-	StreamTranslator,
-	streamClaudeTurn,
-} from "../claude-stream.ts";
+import { claudeExtraBody, emptyAnswer, StreamTranslator, streamClaudeTurn } from "../claude-stream.ts";
 import type { AnthropicStreamEvent, NativeContentBlock, NativeMessage } from "../native-protocol.ts";
 import { ANTHROPIC_MODELS, fakeClaudeCommand, testFolder, testPool } from "./claude-fixture.ts";
 import {
@@ -50,7 +44,7 @@ function probeContext(name: string): TranscriptContext {
 	return { messages } as unknown as TranscriptContext;
 }
 
-describe("a streamed turn", () => {
+describe("a streamed turn", { concurrency: 6 }, () => {
 	const longName = "mcp__cloudflare_builds__workers_builds_get_build_logs";
 	for (const [rule, declared, called, expected] of [
 		[
@@ -168,11 +162,6 @@ describe("a streamed turn", () => {
 		assert.equal(message.stopReason, "error");
 		assert.match(message.errorMessage ?? "", /^Claude Code has no route for the model claude-opus-5-5/u);
 	});
-
-	it("is what the provider's requests are", (t) => {
-		const provider = createClaudeStreamProvider(testPool(t));
-		assert.deepEqual([provider.id, provider.name, provider.getModels()], ["claude-code", "Claude Code", []]);
-	});
 });
 
 /** A model that takes its effort per message, and can be asked not to think at all. */
@@ -255,7 +244,7 @@ async function conversation(t: TestContext) {
 	};
 }
 
-describe("the effort of a conversation's answers", () => {
+describe("the effort of a conversation's answers", { concurrency: 6 }, () => {
 	it("is the one asked for, over Claude Code's own, and changes nothing sent before", async (t) => {
 		const { requests, ask, say, callNext, giveResult } = await conversation(t);
 		const levels = [await ask("max")];

@@ -238,22 +238,25 @@ describe("the Claude Code provider", () => {
 		});
 	});
 
-	for (const [rule, env] of [
-		["a logout", { FAKE_STATUS: '{"loggedIn":false}' }],
-		["a missing CLI", { PI_CLAUDE_CODE_COMMAND: "/nowhere/claude" }],
-	] as const) {
-		it(`forgets the saved list with ${rule}`, async (t) => {
-			const status = JSON.stringify({ loggedIn: true, email: "ann@example.com" });
-			const server = await claudeProviderServer(t, { FAKE_STATUS: status });
-			await firstRefresh(server);
-			const file = join(server.folder, "michalvavra.claude-code-provider", "catalog.json");
-			assert.doesNotMatch(await readFile(file, "utf8"), /ann@example\.com/u, "no account in it");
-			setTestEnvironment(t, env);
-			await server.holding(server.maker, server.pi, server.provider, async (ref, ctx) => {
+	it("forgets the saved list with a logout, and with a missing CLI", async (t) => {
+		const signedIn = { FAKE_STATUS: JSON.stringify({ loggedIn: true, email: "ann@example.com" }) };
+		const server = await claudeProviderServer(t, signedIn);
+		await firstRefresh(server);
+		const file = join(server.folder, "michalvavra.claude-code-provider", "catalog.json");
+		await server.holding(server.maker, server.pi, server.provider, async (ref, ctx) => {
+			for (const env of [
+				{ FAKE_STATUS: '{"loggedIn":false}' },
+				{ PI_CLAUDE_CODE_COMMAND: "/nowhere/claude" },
+			] as Record<string, string>[]) {
+				setTestEnvironment(t, signedIn);
+				await ref.refreshModels!({}, ctx);
+				assert.doesNotMatch(await readFile(file, "utf8"), /ann@example\.com/u, "no account in it");
+				setTestEnvironment(t, env);
+				// A missing CLI makes the refresh fail.
 				await ref.refreshModels!({}, ctx).catch(() => {});
 				await until(ref.models!, ({ rows }) => rows.length === 0, within("no models", ctx));
-			});
-			assert.equal(existsSync(file), false);
+				assert.equal(existsSync(file), false, JSON.stringify(env));
+			}
 		});
-	}
+	});
 });
