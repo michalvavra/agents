@@ -17,46 +17,6 @@ import styles from "./preference-models.module.css";
 import { QuietNote } from "./quiet-note.tsx";
 import { formatPrice } from "./usage-format.ts";
 
-const MODEL_PROVIDERS = { kind: ModelProvider } as const;
-const PI_INFO = ["info"] as const;
-
-/** A model of the list; without `cost` its price is unknown. */
-type OfferedModel = {
-	readonly model: string;
-	readonly name: string;
-	/** Selected before, and no longer offered. */
-	readonly isGone?: true;
-	readonly cost?: { readonly input: number; readonly output: number };
-};
-
-/** The models of `rule`'s limit group that a new session could use, by name; or why there are none to show. */
-function useOfferedModels(rule: PreferenceRule, report: UsageReport | undefined): readonly OfferedModel[] | string {
-	const { t } = useMessages(messages);
-	// Pi by its own id: the list of models doesn't know it by the name every list of things takes.
-	const pi = useWorkspace(PI_WORKSPACE, PI_INFO);
-	const models = useSessionModels(pi.kind === "ready" ? pi.held.data.info.workspace : undefined, "new");
-	const things = useThings(PI_WORKSPACE, MODEL_PROVIDERS);
-	const group = report?.limitGroups.find(({ key }) => key === rule.group);
-	if (pi.kind === "failed") return pi.error;
-	if (pi.kind === "unavailable") return pi.why ?? t("modelsUnavailable");
-	if (models.kind === "failed") return models.error;
-	if (models.kind === "unavailable") return models.why;
-	if (things.kind === "failed") return things.error;
-	if (things.kind === "unavailable") return things.why ?? t("modelsUnavailable");
-	if (models.kind !== "ready" || things.kind !== "ready") return t("loading");
-	if (report === undefined || group === undefined) return [];
-	const own = new Set<string>(
-		things.rows.filter(({ kind }) => isReportProvider(report, kind)).map(({ thing }) => thing),
-	);
-	const offered = models.rows
-		.filter(({ provider }) => own.has(provider))
-		.flatMap((row) => row.models)
-		.filter(({ model }) => isGroupModel(group, model));
-	// Two sign-ins of one provider offer the same ones.
-	const byId = new Map<string, OfferedModel>(offered.map((model) => [model.model, model]));
-	return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
-}
-
 /** Which of `rule`'s models agents may use, and the way to change it; without `edit` it is only shown. */
 export function PreferenceModels({
 	rule,
@@ -92,6 +52,46 @@ export function PreferenceModels({
 			)}
 		</div>
 	);
+}
+
+/** A model of the list; without `cost` its price is unknown. */
+type OfferedModel = {
+	readonly model: string;
+	readonly name: string;
+	/** Selected before, and no longer offered. */
+	readonly isGone?: true;
+	readonly cost?: { readonly input: number; readonly output: number };
+};
+
+const MODEL_PROVIDERS = { kind: ModelProvider } as const;
+const PI_INFO = ["info"] as const;
+
+/** The models of `rule`'s limit group that a new session could use, by name; or why there are none to show. */
+function useOfferedModels(rule: PreferenceRule, report: UsageReport | undefined): readonly OfferedModel[] | string {
+	const { t } = useMessages(messages);
+	// Pi by its own id: the list of models doesn't know it by the name every list of things takes.
+	const pi = useWorkspace(PI_WORKSPACE, PI_INFO);
+	const models = useSessionModels(pi.kind === "ready" ? pi.held.data.info.workspace : undefined, "new");
+	const things = useThings(PI_WORKSPACE, MODEL_PROVIDERS);
+	const group = report?.limitGroups.find(({ key }) => key === rule.group);
+	if (pi.kind === "failed") return pi.error;
+	if (pi.kind === "unavailable") return pi.why ?? t("modelsUnavailable");
+	if (models.kind === "failed") return models.error;
+	if (models.kind === "unavailable") return models.why;
+	if (things.kind === "failed") return things.error;
+	if (things.kind === "unavailable") return things.why ?? t("modelsUnavailable");
+	if (models.kind !== "ready" || things.kind !== "ready") return t("loading");
+	if (report === undefined || group === undefined) return [];
+	const own = new Set<string>(
+		things.rows.filter(({ kind }) => isReportProvider(report, kind)).map(({ thing }) => thing),
+	);
+	const offered = models.rows
+		.filter(({ provider }) => own.has(provider))
+		.flatMap((row) => row.models)
+		.filter(({ model }) => isGroupModel(group, model));
+	// Two sign-ins of one provider offer the same ones.
+	const byId = new Map<string, OfferedModel>(offered.map((model) => [model.model, model]));
+	return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
 type ModelsProps = {

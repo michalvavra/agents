@@ -24,8 +24,6 @@ import { SavedValue } from "./saved-value.server.ts";
 import { type SubscriptionSource, SubscriptionSources } from "./sources.ts";
 import { followTypesafeSignIn, TYPESAFE_SOURCE } from "./typesafe-source.server.ts";
 
-const SAVING = "saving the subscriptions failed";
-
 /** Every subscription as last read. Version 3: a report has the limit resets. */
 export const SubscriptionReadings = usagePlugin.local("subscriptions", {
 	version: 3,
@@ -33,35 +31,7 @@ export const SubscriptionReadings = usagePlugin.local("subscriptions", {
 	members: { snapshot: UsageSnapshot, refresh: method(RefreshSubscriptions, nul()) },
 });
 
-/** Radius first, then the providers in plugin order, then TypeSafe where it is signed in. */
-function allSources(
-	access: RadiusAccessValue | undefined,
-	contributed: readonly SubscriptionSource[],
-	hasTypesafe: boolean,
-): readonly SubscriptionSource[] {
-	const radius = radiusSource(access);
-	return [...(radius === undefined ? [] : [radius]), ...contributed, ...(hasTypesafe ? [TYPESAFE_SOURCE] : [])];
-}
-
-/** `source` with its last figures, or as one not read yet: the page has a row for it from the start. */
-function reportOf(source: SubscriptionSource, read: readonly KeptReport[]): UsageReport {
-	const { id, title, manageUrl, billing, providerKind, hasChatModels, limitGroups } = source;
-	const last = read.find((report) => report.id === id);
-	return {
-		windows: [],
-		checkedAt: NO_TIME,
-		...last,
-		id,
-		title,
-		// It goes into a link: any other scheme could run code.
-		...(manageUrl?.startsWith("https://") === true ? { manageUrl } : {}),
-		billing,
-		...(providerKind === undefined ? {} : { providerKind }),
-		// Chat models without a limit group would have no rule, so would be without the person's choice.
-		limitGroups:
-			hasChatModels === false ? [] : limitGroups?.length ? [...limitGroups] : [{ key: DEFAULT_LIMIT_GROUP }],
-	};
-}
+const SAVING = "saving the subscriptions failed";
 
 /** Serves `SubscriptionReadings`. */
 export function serveSubscriptionReadings(host: FacetHost<PiRoamPrincipal>): void {
@@ -140,4 +110,34 @@ export function serveSubscriptionReadings(host: FacetHost<PiRoamPrincipal>): voi
 			},
 		};
 	});
+}
+
+/** Radius first, then the providers in plugin order, then TypeSafe where it is signed in. */
+function allSources(
+	access: RadiusAccessValue | undefined,
+	contributed: readonly SubscriptionSource[],
+	hasTypesafe: boolean,
+): readonly SubscriptionSource[] {
+	const radius = radiusSource(access);
+	return [...(radius === undefined ? [] : [radius]), ...contributed, ...(hasTypesafe ? [TYPESAFE_SOURCE] : [])];
+}
+
+/** `source` with its last figures, or as one not read yet: the page has a row for it from the start. */
+function reportOf(source: SubscriptionSource, read: readonly KeptReport[]): UsageReport {
+	const { id, title, manageUrl, billing, providerKind, hasChatModels, limitGroups } = source;
+	const last = read.find((report) => report.id === id);
+	return {
+		windows: [],
+		checkedAt: NO_TIME,
+		...last,
+		id,
+		title,
+		// It goes into a link: any other scheme could run code.
+		...(manageUrl?.startsWith("https://") === true ? { manageUrl } : {}),
+		billing,
+		...(providerKind === undefined ? {} : { providerKind }),
+		// Chat models without a limit group would have no rule, so would be without the person's choice.
+		limitGroups:
+			hasChatModels === false ? [] : limitGroups?.length ? [...limitGroups] : [{ key: DEFAULT_LIMIT_GROUP }],
+	};
 }

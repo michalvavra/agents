@@ -18,14 +18,6 @@ import styles from "./preference-list.module.css";
 import { PreferenceRow, type RowMove } from "./preference-row.tsx";
 import { UsageTooltip, useUsageTooltip } from "./usage-tooltip.tsx";
 
-/** Whether the focus is nowhere, or in a menu that closes: not on something the person has gone on to. */
-function isFocusLost(): boolean {
-	const { activeElement, body } = document;
-	return (
-		activeElement === null || activeElement === body || activeElement.closest("[role=menu]:not([data-open])") !== null
-	);
-}
-
 /** The rules by tier; without `edit` they are only shown. */
 export function PreferenceList({
 	preferences: { rules },
@@ -127,5 +119,13 @@ export function PreferenceList({
 			))}
 			<UsageTooltip handle={tooltip} />
 		</div>
+	);
+}
+
+/** Whether the focus is nowhere, or in a menu that closes: not on something the person has gone on to. */
+function isFocusLost(): boolean {
+	const { activeElement, body } = document;
+	return (
+		activeElement === null || activeElement === body || activeElement.closest("[role=menu]:not([data-open])") !== null
 	);
 }

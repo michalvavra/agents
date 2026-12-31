@@ -52,17 +52,6 @@ export type SuggestionRecord = {
 /** The entry of a conversation that holds a `SuggestionRecord`. It has no message, so the model never gets it. */
 export const SuggestionEntry = usagePlugin.entry<SuggestionRecord>("suggestion");
 
-function recordedStanding({ standing, provider }: PlacedModel): RecordedStanding {
-	const { state, percentLeft, window, credit } = standing;
-	return {
-		state: provider.signedIn ? state : "signedOut",
-		...(percentLeft === undefined ? {} : { left: percentLeft }),
-		...(window === undefined ? {} : { window: `${window.name}, ${window.period}` }),
-		...(window?.resetsAt === undefined ? {} : { resetsAt: window.resetsAt }),
-		...(credit === undefined ? {} : { credit }),
-	};
-}
-
 /** The record of `answer`, which was given to `input` with the preferred models `preferred`. */
 export function suggestionRecord(
 	{ preferences, reports, query, now }: AvailableModelsInput,
@@ -104,5 +93,16 @@ export function suggestionRecord(
 		...(asked === "" ? {} : { query: asked }),
 		lowBelowPercent: answer.lowBelowPercent,
 		groups,
+	};
+}
+
+function recordedStanding({ standing, provider }: PlacedModel): RecordedStanding {
+	const { state, percentLeft, window, credit } = standing;
+	return {
+		state: provider.signedIn ? state : "signedOut",
+		...(percentLeft === undefined ? {} : { left: percentLeft }),
+		...(window === undefined ? {} : { window: `${window.name}, ${window.period}` }),
+		...(window?.resetsAt === undefined ? {} : { resetsAt: window.resetsAt }),
+		...(credit === undefined ? {} : { credit }),
 	};
 }

@@ -35,9 +35,6 @@ import { FRESH_FIGURES_MS, UsageFigures, UsageOverviewKind } from "./contract.ts
 import { plainSnapshot } from "./plain-snapshot.ts";
 import { SuggestionEntry, type SuggestionRecord, suggestionRecord } from "./suggestion-record.ts";
 
-/** How long agents wait for new figures; the server goes on reading, and they get the last ones meanwhile. */
-const REFRESH_WAIT_MS = 10 * 1000;
-
 /** The namespace's line while there are no preferences to ask about. */
 export const USAGE_DESCRIPTION =
 	"Subscription usage of the AI accounts this Pi is signed in to: each plan's limits as used percent per window " +
@@ -55,17 +52,6 @@ const REFRESH_TOOL = agentTool(UsageOverviewKind.name, "refresh");
 const RESETS_NOTE =
 	"`limitResets`: resets of a used up limit that the person may use by hand. Mention them where they help; never try to use one.";
 const HOW_TO_ANSWER = `Answer from it as it stands, saying when it was read; call \`${REFRESH_TOOL}\` first when it matters and it is stale. ${RESETS_NOTE}`;
-
-/** The Usage thing the session is given, opened as its agents may read it. */
-async function openUsage(session: SessionId, ctx: Ctx<PiRoamPrincipal>) {
-	const things = await ctx.get(ThingsList, { workspace: session, kind: UsageOverviewKind.name, from: "" });
-	const listed = await things.list.watch(ctx);
-	const nearest = listed.value.rows.findLast((row) => !row.hidden);
-	await listed.stop();
-	const overview = nearest && idOf(UsageOverviewKind, nearest);
-	if (overview === undefined) throw invalid("args", "usage: this session is given no Usage thing");
-	return getThingWith(UsageOverviewKind, overview, "read", ctx);
-}
 
 /** `usage`, for the agents of `session`. */
 export function usageTool(session: SessionId) {
@@ -145,30 +131,18 @@ export function availableModelsTool(session: SessionId, heldProviders: () => rea
 	});
 }
 
-/** Keeps `record` with the conversation. It is for stats: where it can't be kept, the answer is as good without it. */
-export async function keepSuggestion(
-	api: Pick<ToolExecutionApi, "commit" | "conversationId">,
-	record: SuggestionRecord,
-	context: Context,
-): Promise<void> {
-	try {
-		await api.commit((tx) => tx.appendEntry(SuggestionEntry, api.conversationId, { data: record }), context);
-	} catch (error) {
-		if (context.abortSignal?.aborted !== true) reportError("usage: keeping a suggestion failed", error, context);
-	}
+/** The Usage thing the session is given, opened as its agents may read it. */
+async function openUsage(session: SessionId, ctx: Ctx<PiRoamPrincipal>) {
+	const things = await ctx.get(ThingsList, { workspace: session, kind: UsageOverviewKind.name, from: "" });
+	const listed = await things.list.watch(ctx);
+	const nearest = listed.value.rows.findLast((row) => !row.hidden);
+	await listed.stop();
+	const overview = nearest && idOf(UsageOverviewKind, nearest);
+	if (overview === undefined) throw invalid("args", "usage: this session is given no Usage thing");
+	return getThingWith(UsageOverviewKind, overview, "read", ctx);
 }
 
 type UsageForAgents = Awaited<ReturnType<typeof openUsage>>;
-
-/** Has the figures of `sources` read again where they are old. Failing or taking long, it leaves the last ones. */
-async function refreshSources(sources: readonly string[], usage: UsageForAgents, ctx: Ctx<PiRoamPrincipal>) {
-	const timeout = AbortSignal.timeout(REFRESH_WAIT_MS);
-	const signal = ctx.abortSignal === undefined ? timeout : AbortSignal.any([timeout, ctx.abortSignal]);
-	// `withAbortSignal` changes the signal alone and is typed for any context: the principal is still `ctx`'s.
-	const limited = withAbortSignal(signal, ctx) as Ctx<PiRoamPrincipal>;
-	await Promise.allSettled(sources.map((source) => usage.refresh({ source, maxAge: FRESH_FIGURES_MS }, limited)));
-	ctx.abortSignal?.throwIfAborted();
-}
 
 /** The model providers the agents of `session` may use, with their models as Pi's own list of models has them. */
 export async function sessionProviders(
@@ -196,4 +170,30 @@ export async function sessionProviders(
 			models: row.models,
 		};
 	});
+}
+
+/** How long agents wait for new figures; the server goes on reading, and they get the last ones meanwhile. */
+const REFRESH_WAIT_MS = 10 * 1000;
+
+/** Has the figures of `sources` read again where they are old. Failing or taking long, it leaves the last ones. */
+async function refreshSources(sources: readonly string[], usage: UsageForAgents, ctx: Ctx<PiRoamPrincipal>) {
+	const timeout = AbortSignal.timeout(REFRESH_WAIT_MS);
+	const signal = ctx.abortSignal === undefined ? timeout : AbortSignal.any([timeout, ctx.abortSignal]);
+	// `withAbortSignal` changes the signal alone and is typed for any context: the principal is still `ctx`'s.
+	const limited = withAbortSignal(signal, ctx) as Ctx<PiRoamPrincipal>;
+	await Promise.allSettled(sources.map((source) => usage.refresh({ source, maxAge: FRESH_FIGURES_MS }, limited)));
+	ctx.abortSignal?.throwIfAborted();
+}
+
+/** Keeps `record` with the conversation. It is for stats: where it can't be kept, the answer is as good without it. */
+export async function keepSuggestion(
+	api: Pick<ToolExecutionApi, "commit" | "conversationId">,
+	record: SuggestionRecord,
+	context: Context,
+): Promise<void> {
+	try {
+		await api.commit((tx) => tx.appendEntry(SuggestionEntry, api.conversationId, { data: record }), context);
+	} catch (error) {
+		if (context.abortSignal?.aborted !== true) reportError("usage: keeping a suggestion failed", error, context);
+	}
 }
