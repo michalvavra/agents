@@ -19,7 +19,7 @@ The definitions have no `promptCache` lifetimes. With them Pi Roam would keep ca
 
 ## Credentials
 
-Claude Code owns its login and uses it for every model request. `claude-usage.ts` is the only part that reads the OAuth credential (`claude-credentials.ts`), for one request to Anthropic's usage endpoint.
+Claude Code owns its login and uses it for every model request. `claude-usage.ts` is the only part that reads the OAuth credential, for one request to Anthropic's usage endpoint.
 
 Processes don't inherit `ANTHROPIC_API_KEY`. Variables that change the login or the backend are refused, so neither the account nor the billing changes silently.
 
