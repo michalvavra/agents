@@ -138,7 +138,7 @@ export class ConnectionRegistry {
 }
 
 /** What serves one connection. */
-export type ConnectionParts = ReturnType<typeof createConnectionParts>;
+type ConnectionParts = ReturnType<typeof createConnectionParts>;
 
 function createConnectionParts(host: ServerRuntime["host"], thing: ThingId, moved: Promise<void>) {
 	const store = secretSignInStore(host, thing);

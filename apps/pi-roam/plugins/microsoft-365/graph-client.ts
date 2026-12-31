@@ -122,7 +122,7 @@ export function graphMessagePath(message: string): string {
 const CALLS_AT_ONCE = 3;
 
 /** Runs work for an account once it has a place, in the order asked. */
-export type AccountQueue = <T>(account: string, work: () => Promise<T>) => Promise<T>;
+type AccountQueue = <T>(account: string, work: () => Promise<T>) => Promise<T>;
 
 /** A queue of its own, with at most `CALLS_AT_ONCE` side by side for each account. */
 export function createAccountQueue(): AccountQueue {

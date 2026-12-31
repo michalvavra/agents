@@ -110,7 +110,7 @@ export function createMailDrafts(graph: GraphClient) {
 export type MailDrafts = ReturnType<typeof createMailDrafts>;
 
 /** Sends the mail that request `approval` was answered with, through `drafts`. */
-export type ApprovedSend = (approval: RequestId, drafts: MailDrafts, ctx: Ctx<PiRoamPrincipal>) => Promise<Sent>;
+type ApprovedSend = (approval: RequestId, drafts: MailDrafts, ctx: Ctx<PiRoamPrincipal>) => Promise<Sent>;
 
 /** One `ApprovedSend` for all connections, which remembers the approvals it used for as long as it lives. */
 export function createApprovedSend(): ApprovedSend {

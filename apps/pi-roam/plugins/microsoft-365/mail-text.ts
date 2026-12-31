@@ -9,7 +9,7 @@ const BLOCK_END = /<\/(?:div|p|tr|li|h[1-6]|blockquote|table|ul|ol)\s*>/gi;
 const ENTITIES: Readonly<Record<string, string>> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
 
 /** A draft's HTML, read. */
-export type DraftBody = {
+type DraftBody = {
 	/** The words above the quote. */
 	readonly text: string;
 	/** Whether `text` is all there is to see above the quote: only then may a person's words replace it. */
