@@ -2,7 +2,7 @@
 // pages and sessions that still hold one. Pure.
 
 import type { UsageFigures, UsageSnapshot, UsageSnapshotV1, UsageSnapshotV2 } from "./contract.ts";
-import { usableLimitResets } from "./limit-resets.ts";
+import { usableLimitResets } from "./limit-groups.ts";
 
 /** `snapshot` at `now` without what the sources declare about their models, and without resets nobody has any more. */
 export function plainSnapshot({ reports, checkedAt }: UsageSnapshot, now: number): UsageFigures {

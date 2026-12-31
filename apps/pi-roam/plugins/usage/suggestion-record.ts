@@ -3,7 +3,7 @@
 
 import type { AvailableModels, AvailableModelsInput, PlacedModel } from "./available-models.ts";
 import type { PreferenceTier, UsageCredit } from "./contract.ts";
-import { usableLimitResets } from "./limit-resets.ts";
+import { usableLimitResets } from "./limit-groups.ts";
 import { usagePlugin } from "./plugin.ts";
 
 /** How some models' limits stood: of the tightest one, or of the credit. Times are epoch milliseconds. */

@@ -2,7 +2,7 @@
 
 import { useMessages } from "@earendil-works/pi-roam/v1/web";
 import type { UsageReport } from "./contract.ts";
-import { usableLimitResets } from "./limit-resets.ts";
+import { usableLimitResets } from "./limit-groups.ts";
 import { messages } from "./messages.ts";
 import { useCurrentMinute } from "./use-current-minute.ts";
 

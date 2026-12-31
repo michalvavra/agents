@@ -1,10 +1,12 @@
 // Which models a limit counts, and what is left of them: the one place that joins a source's groups and windows to
-// models, for the settings and for what agents are told. Pure.
+// models, for the settings and for what agents are told. Also the resets of a used up limit that a provider has given a
+// person to use when they like: nobody but the person can, so Usage only says that they are there. Pure.
 
 import type { EpochMs, KindName } from "@earendil-works/pi-roam/v1";
 import {
 	DEFAULT_LIMIT_GROUP,
 	type LimitGroup,
+	type LimitResets,
 	type UsageCredit,
 	type UsageReport,
 	type UsageWindow,
@@ -81,12 +83,30 @@ export function limitStanding(report: UsageReport, group: LimitGroup, now: numbe
 	return { state: credit.remaining > 0 ? "ok" : "exhausted", credit, missing };
 }
 
+/** Whether `window` has reset since it was read. */
+function hasReset({ resetsAt }: { readonly resetsAt?: EpochMs | undefined }, now: number): boolean {
+	return resetsAt !== undefined && resetsAt <= now;
+}
+
 /** Whether `report`'s windows may count for models it doesn't say: an earlier version of the plugin kept them. */
 export function hasUncoveredWindows({ covered, windows }: UsageReport): boolean {
 	return covered !== true && windows.length > 0;
 }
 
-/** Whether `window` has reset since it was read. */
-function hasReset({ resetsAt }: { readonly resetsAt?: EpochMs | undefined }, now: number): boolean {
-	return resetsAt !== undefined && resetsAt <= now;
+/** What a reading says of its resets. */
+type ResetReading = { readonly limitResets?: LimitResets | undefined };
+
+/**
+ * The resets a person has at `now`; `undefined`: none, or none reported. Once the soonest has expired nobody knows how
+ * many are left, until the next reading.
+ */
+export function usableLimitResets({ limitResets }: ResetReading, now: number): LimitResets | undefined {
+	if (limitResets === undefined || limitResets.available === 0) return undefined;
+	const { expiresAt } = limitResets;
+	return expiresAt !== undefined && expiresAt <= now ? undefined : limitResets;
+}
+
+/** Whether `resets` may bring back what is used of `window`: they do where they don't say what they are for. */
+export function canResetLimit({ periods }: LimitResets, { period }: Pick<UsageWindow, "period">): boolean {
+	return periods === undefined || periods.includes(period);
 }

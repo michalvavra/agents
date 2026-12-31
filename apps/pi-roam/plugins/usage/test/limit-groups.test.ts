@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { EpochMs } from "@earendil-works/pi-roam/v1";
 import type { UsageReport } from "../contract.ts";
-import { canResetLimit, usableLimitResets } from "../limit-resets.ts";
+import { canResetLimit, usableLimitResets } from "../limit-groups.ts";
 import { figuresOfV1, plainSnapshot, snapshotOfV2 } from "../plain-snapshot.ts";
 import { usageLimit } from "../sources.ts";
 import { PLAN } from "./held-usage.ts";
