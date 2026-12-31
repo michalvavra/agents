@@ -23,6 +23,7 @@ Then link the instructions into the agents you use. This replaces an existing fi
 
 ```bash
 ln -sf "$PWD/AGENTS.md" ~/.pi/agent/AGENTS.md    # Pi
+ln -sf "$PWD/AGENTS.md" ~/.config/pi/AGENTS.md   # Pi Roam
 ln -sf "$PWD/AGENTS.md" ~/.codex/AGENTS.md       # Codex
 ln -sf "$PWD/AGENTS.md" ~/.claude/CLAUDE.md      # Claude Code
 ln -sf "$PWD/AGENTS.md" ~/.fx/AGENTS.md          # fx
