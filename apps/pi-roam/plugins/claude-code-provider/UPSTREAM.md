@@ -22,4 +22,4 @@ What sessions store is upstream's and must stay readable: the API id `claude-cod
 
 The idea to mark the effort per message and to keep everything sent before as it was comes from nazzysar; no code was copied.
 
-Not taken over: the Pi extension's entry point, its login check and its OAuth marker. Pi Roam's `claude-provider.ts` and `claude-catalog.ts` do that on the server.
+Not taken over: the Pi extension's entry point, its login check and its OAuth marker. Pi Roam's `server.ts` and `claude-catalog.ts` do that on the server.

@@ -4,7 +4,7 @@ Pi Roam sends every Claude request through the official Claude Code CLI over its
 
 ## Parts
 
-- **The server** (`server.ts`) serves the seeded provider (`claude-provider.ts`) and one live catalog (`claude-catalog.ts`): the CLI's status and the models it lists. Each model definition carries a `claudeCodeRoute`: the name Claude Code takes for the model and what Anthropic accepts for it.
+- **The server** (`server.ts`) serves the seeded provider and one live catalog (`claude-catalog.ts`): the CLI's status and the models it lists. Each model definition carries a `claudeCodeRoute`: the name Claude Code takes for the model and what Anthropic accepts for it.
 - **A session's worker** (`worker.ts`) turns a request into a Claude Code turn and translates the answer back (`claude-stream.ts`). It runs the turn in a pool of processes (`claude-process-pool.ts`).
 
 ## The catalog

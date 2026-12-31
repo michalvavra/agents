@@ -24,11 +24,10 @@ import {
 	standInConfig,
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
-import { CLAUDE_MODEL_DEFINITIONS } from "../claude-provider.ts";
 import { ClaudeCodeProviderKind } from "../contract.ts";
 import { messages } from "../messages.ts";
 import { claudeCodeProviderPlugin } from "../plugin.ts";
-import claudeServer from "../server.ts";
+import claudeServer, { CLAUDE_MODEL_DEFINITIONS } from "../server.ts";
 import { fakeClaudeCommand, fileMade, setTestEnvironment, testFolder } from "./claude-fixture.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));

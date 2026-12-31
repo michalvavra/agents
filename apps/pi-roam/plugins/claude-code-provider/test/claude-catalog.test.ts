@@ -1,6 +1,6 @@
 // The catalog's steps: which event offers, keeps or takes away models. And what a saved catalog's file has to hold:
 // anything else counts as none, so the catalog starts as without one. A refresh of the served catalog is in
-// `claude-provider.test.ts`.
+// `server.test.ts`.
 
 import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
