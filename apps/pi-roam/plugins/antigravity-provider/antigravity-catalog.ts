@@ -44,10 +44,15 @@ import { AntigravityCliStatus, AntigravityProviderKind } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { antigravityProviderPlugin } from "./plugin.ts";
 
-/** How long the listed models stand before the CLI is asked again. */
-const CATALOG_REFRESH_MS = 4 * 60 * 60 * 1000;
-/** How soon a check that listed nothing is tried again. */
-const CATALOG_RETRY_MS = 5 * 60 * 1000;
+/**
+ * The last check (none before the first ended, unless a list was saved), and the models last listed: a failure other than
+ * a logout keeps them.
+ */
+export type CatalogState = {
+	readonly check: AgyCheck | undefined;
+	readonly models: readonly AgyModel[];
+	readonly refreshedAt: ModelsRefreshedAt;
+};
 
 /** The server's live Antigravity catalog and the model definitions a session worker fetches. */
 export const AntigravityCatalog = antigravityProviderPlugin.local("catalog", {
@@ -65,30 +70,79 @@ export const AntigravityCatalog = antigravityProviderPlugin.local("catalog", {
 	},
 });
 
-/** The last check (none before the first ended, unless a list was saved), and the models last listed: a failure other than a logout keeps them. */
-export type CatalogState = {
-	readonly check: AgyCheck | undefined;
-	readonly models: readonly AgyModel[];
-	readonly refreshedAt: ModelsRefreshedAt;
+/** Serves the live catalog on `host`. */
+export function serveAntigravityCatalog(host: FacetHost<PiRoamPrincipal>): void {
+	host.serve(AntigravityCatalog, (_params, self) => {
+		const state = self.writable<CatalogState>(UNCHECKED_CATALOG);
+		const runtime = self.registry(ServerRuntime);
+		const saved = savedModelsFile(runtime.value.cacheDir);
+		const checks = new CatalogChecks(state, (ended) => checkAgyCli({ env: process.env, signal: ended }), saved);
+		self.open(
+			async (ctx) => {
+				// Aborted at the object's end, before Chord waits for its calls: a refresh under way must not hold that up.
+				ctx.abortSignal?.addEventListener("abort", () => void checks.end(), { once: true });
+				// Before the object goes live, so nobody sees it without its models.
+				const list = await saved.read();
+				const command = findAgyCommand(process.env);
+				if (list !== undefined && command !== undefined) state.set(savedCatalogState(command, list));
+			},
+			() => checks.end(),
+		);
+		self.onLive((ctx) => checks.schedule(ctx));
+		return {
+			rows: modelRows(
+				self,
+				self.derive([state], ([{ models }]) => models.map((model) => modelInfo(agyModelDefinition(model)))),
+			),
+			catalog: self.derive([state], ([now]) => modelCatalogOf(now)),
+			refreshedAt: self.derive([state], ([now]) => now.refreshedAt),
+			cliStatus: self.derive([state], ([now]) => cliStatusOf(now)),
+			command: async () => {
+				const { check } = state.value;
+				return check === undefined || check.kind === "missing" ? null : check.command;
+			},
+			definition: async ({ model }) => {
+				const found = state.value.models.find(({ id }) => id === model);
+				return found === undefined ? null : modelDefinition(agyModelDefinition(found));
+			},
+			refresh: async () => {
+				const outcome = await checks.check();
+				if (outcome.kind === "failed") throw catalogRefreshError(outcome.reason);
+				return null;
+			},
+		};
+	});
+}
+
+/** The error of a refresh whose check didn't list the models for `reason`. */
+function catalogRefreshError(reason: string): PluginError {
+	const code = antigravityProviderPlugin.id("refresh-failed");
+	return new PluginError(code, `michalvavra.antigravity-provider: the models were not refreshed: ${reason}`, {
+		message: messages.message("catalogFailed"),
+	});
+}
+
+/** The Antigravity model definitions served to Pi Roam's model pickers and session workers. */
+export const ANTIGRAVITY_MODEL_DEFINITIONS: ModelDefinitionSource = {
+	kind: AntigravityProviderKind.name,
+	definition: async (_thing, model, ctx) => {
+		const catalog = await ctx.get(AntigravityCatalog, {});
+		// Plain JSON, as `modelDefinition` made it; `unknown` in the schema.
+		return ((await catalog.definition({ model }, ctx)) ?? undefined) as JsonValue | undefined;
+	},
 };
 
-/** Never `none`: a refresh also finds a new install or login, and `none` would hide Refresh models from Settings. */
-const NEVER_REFRESHED: ModelsRefreshedAt = { kind: "never" };
+/** A list of agy's models (`AgyModel`), and when agy gave it. */
+export const SavedAgyModels = obj({
+	models: arr(obj({ id: str({ min: 1 }), name: str(), levels: arr(oneOf(...AGY_LEVELS)) }), { min: 1 }),
+	refreshedAt: EpochMs,
+});
+export type SavedAgyModels = Static<typeof SavedAgyModels>;
 
-/** The state before the first check. Never changed. */
-export const UNCHECKED_CATALOG: CatalogState = { check: undefined, models: [], refreshedAt: NEVER_REFRESHED };
-
-/** The state after `check`, given the one before. */
-export function nextCatalogState(before: CatalogState, check: AgyCheck): CatalogState {
-	switch (check.kind) {
-		case "listed":
-			return { check, models: check.models, refreshedAt: { kind: "refreshed", at: epochNow() } };
-		case "missing":
-		case "loggedOut":
-			return { check, models: [], refreshedAt: NEVER_REFRESHED };
-		case "failed":
-			return { ...before, check };
-	}
+/** The file with the last list, in Pi's cache folder. */
+export function savedModelsFile(cacheDir: string): JsonCacheFile<SavedAgyModels> {
+	const path = join(cacheDir, antigravityProviderPlugin.id("catalog"), "models.json");
+	return new JsonCacheFile(path, storedAs(SavedAgyModels));
 }
 
 /** The state before the first check when the CLI at `command` listed its models before: as ready as it was then. */
@@ -96,58 +150,25 @@ export function savedCatalogState(command: string, { models, refreshedAt }: Save
 	return { check: { kind: "listed", command, models }, models, refreshedAt: { kind: "refreshed", at: refreshedAt } };
 }
 
-/** The state as Settings shows the CLI. */
-export function cliStatusOf({ check, models }: CatalogState): AntigravityCliStatus {
-	if (check === undefined) return { checking: true, available: false, loggedIn: false };
-	if (check.kind === "missing") return { checking: false, available: false, loggedIn: false };
-	const { command: path, version } = check;
-	const installed = { checking: false, available: true, version, path };
-	switch (check.kind) {
-		case "loggedOut":
-			return definedFields({ ...installed, loggedIn: false });
-		case "failed":
-			// A failure says nothing of the login: only an account or models agy gave do. `detail` tells it from a logout.
-			return definedFields({
-				...installed,
-				loggedIn: check.account !== undefined || models.length > 0,
-				account: check.account,
-				detail: check.detail,
-			});
-		case "listed":
-			return definedFields({ ...installed, loggedIn: true, account: check.account, plan: check.plan });
-	}
-}
-
-/**
- * `value` without its fields that are `undefined`, as Chord serves values: JSON, in which a field is there or it isn't.
- * One that is there and `undefined` makes the comparison with the value before throw, and whoever holds the object never
- * hears of the change.
- */
-function definedFields<T extends object>(value: T): T {
-	// Only optional fields can be `undefined`, and `T` allows those to be missing.
-	return Object.fromEntries(Object.entries(value).filter(([, field]) => field !== undefined)) as T;
-}
-
-/** Whether the models can be listed: only a failure with none kept says no. A missing login is the status's to tell. */
-export function modelCatalogOf({ check, models }: CatalogState): ModelCatalog {
-	if (check?.kind !== "failed" || models.length > 0) return { kind: "listed" };
-	return { kind: "failed", message: messages.message("catalogFailed"), details: check.detail };
-}
-
 /** What a check came to; `stopped`: the object ended first, and nothing changed. */
-export type CheckOutcome =
+type CheckOutcome =
 	| { readonly kind: "done" }
 	| { readonly kind: "failed"; readonly reason: string }
 	| { readonly kind: "stopped" };
 
 /** Asks the CLI. Rejects only once `ended` aborts. */
-export type AskAgy = (ended: AbortSignal) => Promise<AgyCheck>;
+type AskAgy = (ended: AbortSignal) => Promise<AgyCheck>;
 
 /** The part of a writable the checks use. */
 type CatalogStateCell = Pick<Writable<CatalogState>, "value" | "set">;
 
 /** The part of the saved models the checks use. */
 type SavedModels = Pick<JsonCacheFile<SavedAgyModels>, "write" | "remove">;
+
+/** How long the listed models stand before the CLI is asked again. */
+const CATALOG_REFRESH_MS = 4 * 60 * 60 * 1000;
+/** How soon a check that listed nothing is tried again. */
+const CATALOG_RETRY_MS = 5 * 60 * 1000;
 
 /** The checks of one catalog object. */
 export class CatalogChecks {
@@ -224,77 +245,59 @@ export class CatalogChecks {
 	}
 }
 
-/** The error of a refresh whose check didn't list the models for `reason`. */
-function catalogRefreshError(reason: string): PluginError {
-	const code = antigravityProviderPlugin.id("refresh-failed");
-	return new PluginError(code, `michalvavra.antigravity-provider: the models were not refreshed: ${reason}`, {
-		message: messages.message("catalogFailed"),
-	});
+/** Never `none`: a refresh also finds a new install or login, and `none` would hide Refresh models from Settings. */
+const NEVER_REFRESHED: ModelsRefreshedAt = { kind: "never" };
+
+/** The state before the first check. Never changed. */
+export const UNCHECKED_CATALOG: CatalogState = { check: undefined, models: [], refreshedAt: NEVER_REFRESHED };
+
+/** The state after `check`, given the one before. */
+export function nextCatalogState(before: CatalogState, check: AgyCheck): CatalogState {
+	switch (check.kind) {
+		case "listed":
+			return { check, models: check.models, refreshedAt: { kind: "refreshed", at: epochNow() } };
+		case "missing":
+		case "loggedOut":
+			return { check, models: [], refreshedAt: NEVER_REFRESHED };
+		case "failed":
+			return { ...before, check };
+	}
 }
 
-/** Serves the live catalog on `host`. */
-export function serveAntigravityCatalog(host: FacetHost<PiRoamPrincipal>): void {
-	host.serve(AntigravityCatalog, (_params, self) => {
-		const state = self.writable<CatalogState>(UNCHECKED_CATALOG);
-		const runtime = self.registry(ServerRuntime);
-		const saved = savedModelsFile(runtime.value.cacheDir);
-		const checks = new CatalogChecks(state, (ended) => checkAgyCli({ env: process.env, signal: ended }), saved);
-		self.open(
-			async (ctx) => {
-				// Aborted at the object's end, before Chord waits for its calls: a refresh under way must not hold that up.
-				ctx.abortSignal?.addEventListener("abort", () => void checks.end(), { once: true });
-				// Before the object goes live, so nobody sees it without its models.
-				const list = await saved.read();
-				const command = findAgyCommand(process.env);
-				if (list !== undefined && command !== undefined) state.set(savedCatalogState(command, list));
-			},
-			() => checks.end(),
-		);
-		self.onLive((ctx) => checks.schedule(ctx));
-		return {
-			rows: modelRows(
-				self,
-				self.derive([state], ([{ models }]) => models.map((model) => modelInfo(agyModelDefinition(model)))),
-			),
-			catalog: self.derive([state], ([now]) => modelCatalogOf(now)),
-			refreshedAt: self.derive([state], ([now]) => now.refreshedAt),
-			cliStatus: self.derive([state], ([now]) => cliStatusOf(now)),
-			command: async () => {
-				const { check } = state.value;
-				return check === undefined || check.kind === "missing" ? null : check.command;
-			},
-			definition: async ({ model }) => {
-				const found = state.value.models.find(({ id }) => id === model);
-				return found === undefined ? null : modelDefinition(agyModelDefinition(found));
-			},
-			refresh: async () => {
-				const outcome = await checks.check();
-				if (outcome.kind === "failed") throw catalogRefreshError(outcome.reason);
-				return null;
-			},
-		};
-	});
+/** Whether the models can be listed: only a failure with none kept says no. A missing login is the status's to tell. */
+export function modelCatalogOf({ check, models }: CatalogState): ModelCatalog {
+	if (check?.kind !== "failed" || models.length > 0) return { kind: "listed" };
+	return { kind: "failed", message: messages.message("catalogFailed"), details: check.detail };
 }
 
-/** The Antigravity model definitions served to Pi Roam's model pickers and session workers. */
-export const ANTIGRAVITY_MODEL_DEFINITIONS: ModelDefinitionSource = {
-	kind: AntigravityProviderKind.name,
-	definition: async (_thing, model, ctx) => {
-		const catalog = await ctx.get(AntigravityCatalog, {});
-		// Plain JSON, as `modelDefinition` made it; `unknown` in the schema.
-		return ((await catalog.definition({ model }, ctx)) ?? undefined) as JsonValue | undefined;
-	},
-};
+/** The state as Settings shows the CLI. */
+export function cliStatusOf({ check, models }: CatalogState): AntigravityCliStatus {
+	if (check === undefined) return { checking: true, available: false, loggedIn: false };
+	if (check.kind === "missing") return { checking: false, available: false, loggedIn: false };
+	const { command: path, version } = check;
+	const installed = { checking: false, available: true, version, path };
+	switch (check.kind) {
+		case "loggedOut":
+			return definedFields({ ...installed, loggedIn: false });
+		case "failed":
+			// A failure says nothing of the login: only an account or models agy gave do. `detail` tells it from a logout.
+			return definedFields({
+				...installed,
+				loggedIn: check.account !== undefined || models.length > 0,
+				account: check.account,
+				detail: check.detail,
+			});
+		case "listed":
+			return definedFields({ ...installed, loggedIn: true, account: check.account, plan: check.plan });
+	}
+}
 
-/** A list of agy's models (`AgyModel`), and when agy gave it. */
-export const SavedAgyModels = obj({
-	models: arr(obj({ id: str({ min: 1 }), name: str(), levels: arr(oneOf(...AGY_LEVELS)) }), { min: 1 }),
-	refreshedAt: EpochMs,
-});
-export type SavedAgyModels = Static<typeof SavedAgyModels>;
-
-/** The file with the last list, in Pi's cache folder. */
-export function savedModelsFile(cacheDir: string): JsonCacheFile<SavedAgyModels> {
-	const path = join(cacheDir, antigravityProviderPlugin.id("catalog"), "models.json");
-	return new JsonCacheFile(path, storedAs(SavedAgyModels));
+/**
+ * `value` without its fields that are `undefined`, as Chord serves values: JSON, in which a field is there or it isn't.
+ * One that is there and `undefined` makes the comparison with the value before throw, and whoever holds the object never
+ * hears of the change.
+ */
+function definedFields<T extends object>(value: T): T {
+	// Only optional fields can be `undefined`, and `T` allows those to be missing.
+	return Object.fromEntries(Object.entries(value).filter(([, field]) => field !== undefined)) as T;
 }

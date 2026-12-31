@@ -19,7 +19,7 @@ export type AgyTimings = {
 const AGY_TIMINGS: AgyTimings = { parkedTimeoutMs: 10 * 60 * 1000, parallelWindowMs: 50, startupPauseMs: 2_000 };
 
 /** A conversation to open: Pi Roam's id of it, its tools and its model. */
-export type AgyConversationRequest = AgyModelRequest & {
+type AgyConversationRequest = AgyModelRequest & {
 	readonly sessionId: string;
 	readonly tools: readonly Tool[];
 };

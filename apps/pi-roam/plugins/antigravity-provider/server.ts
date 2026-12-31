@@ -1,5 +1,5 @@
-// The Antigravity provider's server facet: its seeded kind, with its members over the live catalog and the authorization of
-// requests; the catalog of its CLI with the model definitions; and the subscription's usage for Provider stats. The CLI
+// The Antigravity provider's server facet: its seeded kind, with its members over the live catalog and the authorization
+// of requests; the catalog of its CLI with the model definitions; and the subscription's usage for Provider stats. The CLI
 // owns the credential, so a session worker gets only the CLI's path.
 
 import { defineFacet, type FacetHost, invalid, type PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
@@ -38,16 +38,6 @@ const PromptCacheValue = antigravityProviderPlugin.thingValue(AntigravityProvide
 	schema: PromptCache,
 	empty: DEFAULT_PROMPT_CACHE,
 });
-
-/** Refuses a request while agy can't answer one, saying what to do about it. */
-function requireReadyCli({ checking, available, loggedIn, detail }: AntigravityCliStatus): void {
-	if (available && loggedIn) return;
-	const login = detail === undefined ? "signInAgain" : "catalogFailed";
-	const why = checking ? "checking" : available ? login : "installInstructions";
-	throw invalid("args", "michalvavra.antigravity-provider: Antigravity is not ready", {
-		message: messages.message(why),
-	});
-}
 
 /** Serves the seeded Antigravity provider on `host`. */
 function serveAntigravityProvider(host: FacetHost<PiRoamPrincipal>): void {
@@ -93,5 +83,15 @@ function serveAntigravityProvider(host: FacetHost<PiRoamPrincipal>): void {
 				setPromptCache: (change, ctx) => setPromptCache(promptCache, change, ctx),
 			};
 		},
+	});
+}
+
+/** Refuses a request while agy can't answer one, saying what to do about it. */
+function requireReadyCli({ checking, available, loggedIn, detail }: AntigravityCliStatus): void {
+	if (available && loggedIn) return;
+	const login = detail === undefined ? "signInAgain" : "catalogFailed";
+	const why = checking ? "checking" : available ? login : "installInstructions";
+	throw invalid("args", "michalvavra.antigravity-provider: Antigravity is not ready", {
+		message: messages.message(why),
 	});
 }

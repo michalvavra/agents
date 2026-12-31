@@ -8,7 +8,7 @@ import { ANTIGRAVITY_API_ID, ANTIGRAVITY_PROVIDER_ID } from "./own.ts";
 export const AGY_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
 
 /** A thinking level agy knows. */
-export type AgyLevel = (typeof AGY_LEVELS)[number];
+type AgyLevel = (typeof AGY_LEVELS)[number];
 
 /** One model of `agy models`, its rows for each thinking level put together. */
 export type AgyModel = {

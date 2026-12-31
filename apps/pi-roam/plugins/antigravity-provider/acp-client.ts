@@ -29,7 +29,7 @@ const KILLED_EXIT_MS = 1_000;
 export type AcpConfigOption = { readonly id: string; readonly values: readonly string[] };
 
 /** A session agy opened. */
-export type AcpNewSession = {
+type AcpNewSession = {
 	readonly sessionId: string;
 	readonly configOptions: readonly AcpConfigOption[];
 	/** The account's plan, which agy names in its own extension. */
@@ -40,7 +40,7 @@ export type AcpNewSession = {
 export type AcpPromptResult = { readonly stopReason: string; readonly usage: AcpPromptUsage | undefined };
 
 /** What an `AcpClient` starts, and who hears of it. */
-export type AcpClientOptions = {
+type AcpClientOptions = {
 	readonly command: string;
 	readonly env: AgyEnvironment;
 	readonly home: AgyHome;

@@ -30,7 +30,7 @@ export const messages = antigravityProviderPlugin.messages({
 });
 
 /** The message keys for one status; no `todo` when there is nothing to do, or nobody knows what. */
-export type CliStatusTexts = {
+type CliStatusTexts = {
 	readonly line: "checking" | "signedIn" | "signedOut" | "statusMissing" | "statusUnreadable";
 	/** Shown without an account's name. */
 	readonly login: "loggedIn" | "loggedOut" | "loginUnknown";

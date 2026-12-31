@@ -13,7 +13,7 @@ export type AcpPermissionAnswer = {
 };
 
 /** What was decided, with the answer that says so. */
-export type AgyPermissionDecision = {
+type AgyPermissionDecision = {
 	readonly kind: "allowed" | "refused";
 	readonly answer: AcpPermissionAnswer;
 };

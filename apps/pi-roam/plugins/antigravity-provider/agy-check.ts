@@ -7,12 +7,6 @@ import { type AgyCommandOptions, type AgyEnvironment, findAgyCommand, runAgyComm
 import { makeAgyHome } from "./agy-home.ts";
 import { type AgyModel, parseAgyModels } from "./agy-models.ts";
 
-const VERSION_TIMEOUT_MS = 10_000;
-const MODELS_TIMEOUT_MS = 30_000;
-const DETAIL_LENGTH = 300;
-/** The limit of a whole check, over its commands' own limits together: none may block the next check for good. */
-const CHECK_DEADLINE_MS = 2 * 60 * 1000;
-
 /** What is known of an installed CLI. */
 type AgyInstall = { readonly command: string; readonly version?: string };
 
@@ -30,12 +24,18 @@ export type AgyCheck =
 	  } & AgyInstall);
 
 /** Where to look for the CLI, and what bounds the check. */
-export type AgyCheckOptions = {
+type AgyCheckOptions = {
 	readonly env: AgyEnvironment;
 	readonly signal?: AbortSignal;
 	/** Two minutes by default. */
 	readonly deadlineMs?: number;
 };
+
+const VERSION_TIMEOUT_MS = 10_000;
+const MODELS_TIMEOUT_MS = 30_000;
+const DETAIL_LENGTH = 300;
+/** The limit of a whole check, over its commands' own limits together: none may block the next check for good. */
+const CHECK_DEADLINE_MS = 2 * 60 * 1000;
 
 /** Checks the CLI `env` names. Rejects only once `signal` aborts; past the deadline the check has failed. */
 export async function checkAgyCli(options: AgyCheckOptions): Promise<AgyCheck> {
@@ -70,18 +70,11 @@ export async function checkAgyCli(options: AgyCheckOptions): Promise<AgyCheck> {
 	}
 }
 
-const LOGIN_TIMEOUT_MS = 10_000;
-const SIGNED_IN_AS = /signed in as (\S+@\S+)/i;
-const LOGGED_OUT =
-	/(?:please|need to|must)\s+(?:log|sign)\s+in|not\s+(?:logged|signed)\s+in|authentication\s+required/i;
-
 /** Where and as what to ask. */
 type AccountQuestion = { readonly env: AgyEnvironment; readonly signal?: AbortSignal };
 
-/** Whether a failed command's output says that nobody is logged in. */
-function saysLoggedOut(output: string): boolean {
-	return LOGGED_OUT.test(output);
-}
+const LOGIN_TIMEOUT_MS = 10_000;
+const SIGNED_IN_AS = /signed in as (\S+@\S+)/i;
 
 /** The account's email address; `undefined` when agy doesn't say. Rejects only once `signal` aborts. */
 export async function readAgyAccount(command: string, question: AccountQuestion): Promise<string | undefined> {
@@ -116,4 +109,12 @@ export async function readAgyPlan(command: string, { env, signal }: AccountQuest
 		await client.close();
 		home.remove();
 	}
+}
+
+const LOGGED_OUT =
+	/(?:please|need to|must)\s+(?:log|sign)\s+in|not\s+(?:logged|signed)\s+in|authentication\s+required/i;
+
+/** Whether a failed command's output says that nobody is logged in. */
+function saysLoggedOut(output: string): boolean {
+	return LOGGED_OUT.test(output);
 }

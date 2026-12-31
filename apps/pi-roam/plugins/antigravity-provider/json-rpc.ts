@@ -2,7 +2,7 @@
 // the other side makes. It knows nothing of ACP or of the process; whoever owns the pipes feeds and closes it.
 
 /** What a `JsonRpcSession` needs of its owner. */
-export type JsonRpcHandlers = {
+type JsonRpcHandlers = {
 	/** Writes one line, without its line break. */
 	readonly send: (line: string) => void;
 	/** Answers a request of the other side; what it throws goes back as the error. */
