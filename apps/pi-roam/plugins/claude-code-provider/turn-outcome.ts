@@ -42,39 +42,9 @@ export type FinishedTurn = {
 };
 
 /** What a turn came to. */
-export type TurnOutcome =
+type TurnOutcome =
 	| { readonly kind: "answered"; readonly message: NativeMessage; readonly usage: NativeUsage }
 	| { readonly kind: "failed"; readonly error: Error };
-
-/** Anthropic's error types that stand for HTTP 500 and 529: within a 200 stream they are as passing as those. */
-const SERVER_ERROR_TYPES: ReadonlySet<string | undefined> = new Set(["api_error", "overloaded_error"]);
-
-const failed = (message: string): TurnOutcome => ({ kind: "failed", error: new Error(message) });
-
-/** Why the answer that came through the relay can't be used; `undefined` when it can. */
-function relayedProblem(relayed: Extract<RelayedAnswer, { kind: "used" }>): string | undefined {
-	const { status, complete, message, errorType, errorText, failure, upstreamFailed, denied } = relayed;
-	if (status === 200 && complete && message !== undefined) return undefined;
-	const detail = [
-		`status ${status ?? "unknown"}`,
-		`capture ${complete ? "complete" : "incomplete"}`,
-		...(failure ? [`relay failure ${failure}`] : []),
-		...(denied > 0 ? [`native retries denied ${denied}`] : []),
-		...(errorText ? [`upstream said: ${redactedStart(errorText, 500)}`] : []),
-	].join(", ");
-	// Without a word from Anthropic, the stream just broke off.
-	if (status === 200 && !complete && !errorText) {
-		return `Claude Code upstream stream ended before message_stop (${detail})`;
-	}
-	if (status === undefined && upstreamFailed) {
-		return `Claude Code upstream connection lost before a response (${detail})`;
-	}
-	// Such as 529 (overloaded), which may come without a body.
-	if ((status !== undefined && status >= 500) || SERVER_ERROR_TYPES.has(errorType)) {
-		return `Claude Code upstream server error (${detail})`;
-	}
-	return `Incomplete Claude Code upstream response (${detail})`;
-}
 
 /** What `turn` came to. */
 export function turnOutcomeOf(turn: FinishedTurn): TurnOutcome {
@@ -108,6 +78,36 @@ export function turnOutcomeOf(turn: FinishedTurn): TurnOutcome {
 		return { kind: "failed", error: usageCreditsChargeError(rateLimit) };
 	}
 	return { kind: "answered", message, usage };
+}
+
+const failed = (message: string): TurnOutcome => ({ kind: "failed", error: new Error(message) });
+
+/** Anthropic's error types that stand for HTTP 500 and 529: within a 200 stream they are as passing as those. */
+const SERVER_ERROR_TYPES: ReadonlySet<string | undefined> = new Set(["api_error", "overloaded_error"]);
+
+/** Why the answer that came through the relay can't be used; `undefined` when it can. */
+function relayedProblem(relayed: Extract<RelayedAnswer, { kind: "used" }>): string | undefined {
+	const { status, complete, message, errorType, errorText, failure, upstreamFailed, denied } = relayed;
+	if (status === 200 && complete && message !== undefined) return undefined;
+	const detail = [
+		`status ${status ?? "unknown"}`,
+		`capture ${complete ? "complete" : "incomplete"}`,
+		...(failure ? [`relay failure ${failure}`] : []),
+		...(denied > 0 ? [`native retries denied ${denied}`] : []),
+		...(errorText ? [`upstream said: ${redactedStart(errorText, 500)}`] : []),
+	].join(", ");
+	// Without a word from Anthropic, the stream just broke off.
+	if (status === 200 && !complete && !errorText) {
+		return `Claude Code upstream stream ended before message_stop (${detail})`;
+	}
+	if (status === undefined && upstreamFailed) {
+		return `Claude Code upstream connection lost before a response (${detail})`;
+	}
+	// Such as 529 (overloaded), which may come without a body.
+	if ((status !== undefined && status >= 500) || SERVER_ERROR_TYPES.has(errorType)) {
+		return `Claude Code upstream server error (${detail})`;
+	}
+	return `Incomplete Claude Code upstream response (${detail})`;
 }
 
 /**
