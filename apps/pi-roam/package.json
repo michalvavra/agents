@@ -21,10 +21,11 @@
 		"node": ">=26.15.1"
 	},
 	"scripts": {
-		"check": "tsc -p . && pi-roam plugin check . && node scripts/check-builds.ts .",
+		"check": "tsc -p . && pi-roam plugin check . && node scripts/check-builds.ts . && node scripts/check-tests.ts",
 		"test": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 \"plugins/*/test/*.test.ts\" \"shared/*.test.ts\"",
+		"test:process": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 \"plugins/*/test/*.process.ts\" \"shared/*.process.ts\"",
 		"test:live": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=300000 \"plugins/*/test/*.live.ts\"",
-		"test:page": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 --test-concurrency=4 --test-force-exit \"plugins/*/test/*.test.tsx\" \"shared/*.page.ts\""
+		"test:page": "node scripts/run-page-tests.ts"
 	},
 	"peerDependencies": {
 		"@earendil-works/pi-roam": "^1.12.0"

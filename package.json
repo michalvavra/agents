@@ -14,6 +14,7 @@
 		"test": "pnpm run test:coding-agent && pnpm --filter michalvavra-pi-roam-plugins test",
 		"test:coding-agent": "node --test apps/pi-coding-agent/test/*.test.ts",
 		"test:roam": "pnpm --filter michalvavra-pi-roam-plugins test",
+		"test:roam:process": "pnpm --filter michalvavra-pi-roam-plugins test:process",
 		"test:roam:page": "pnpm --filter michalvavra-pi-roam-plugins test:page",
 		"lint": "oxlint",
 		"format": "oxfmt",

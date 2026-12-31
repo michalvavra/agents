@@ -79,7 +79,7 @@ describe("a CLI's process", { concurrency: true }, () => {
 	});
 
 	it("ends the whole process tree at the timeout, keeping the output so far", async () => {
-		const result = await runScript(PARENT_SCRIPT, { timeoutMs: 1_500 });
+		const result = await runScript(PARENT_SCRIPT, { timeoutMs: 500 });
 		assert.equal(result.timedOut, true);
 		assert.notEqual(result.code, 0);
 		await assertEnds(Number(result.stdout));
@@ -87,7 +87,7 @@ describe("a CLI's process", { concurrency: true }, () => {
 
 	it("ends what outlived the command at the timeout", { skip: posixOnly }, async () => {
 		const result = await runScript(PARENT_SCRIPT.replace("setInterval(() => {}, 1000);\n", "child.unref();\n"), {
-			timeoutMs: 1_500,
+			timeoutMs: 500,
 		});
 		assert.equal(result.timedOut, true);
 		assert.equal(result.code, 0);
@@ -99,7 +99,7 @@ describe("a CLI's process", { concurrency: true }, () => {
 		{ skip: posixOnly },
 		async () => {
 			const script = PARENT_SCRIPT.replace('stdio: "inherit"', 'stdio: "inherit", detached: true');
-			const result = await runScript(script, { timeoutMs: 1_500 });
+			const result = await runScript(script, { timeoutMs: 500 });
 			assert.equal(result.timedOut, true);
 			process.kill(Number(result.stdout), "SIGKILL");
 		},
