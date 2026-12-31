@@ -50,13 +50,6 @@ const PromptCacheValue = claudeCodeProviderPlugin.thingValue(ClaudeCodeProviderK
 	empty: DEFAULT_PROMPT_CACHE,
 });
 
-/** Why a request can't be made while the CLI is as `status` says. */
-function notReadyMessage(status: ClaudeCodeCliStatus): string | MessageData {
-	if (status.checking) return messages.message("checking");
-	const hint = cliStatusHint(status);
-	return hint === undefined ? (status.detail ?? messages.message("statusUnreadable")) : messages.message(hint);
-}
-
 /** Serves the seeded Claude Code provider on `host`. */
 function serveClaudeProvider(host: FacetHost<PiRoamPrincipal>): void {
 	thingServer(host, ClaudeCodeProviderKind, {
@@ -100,6 +93,13 @@ function serveClaudeProvider(host: FacetHost<PiRoamPrincipal>): void {
 			};
 		},
 	});
+}
+
+/** Why a request can't be made while the CLI is as `status` says. */
+function notReadyMessage(status: ClaudeCodeCliStatus): string | MessageData {
+	if (status.checking) return messages.message("checking");
+	const hint = cliStatusHint(status);
+	return hint === undefined ? (status.detail ?? messages.message("statusUnreadable")) : messages.message(hint);
 }
 
 /** Where pickers and session workers get the kind's model definitions. */
