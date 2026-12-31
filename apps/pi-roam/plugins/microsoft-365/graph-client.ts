@@ -47,7 +47,7 @@ export function graphUrl(path: string, query: Readonly<Record<string, string>> =
 /** Graph as the accounts of `accounts`, with the tokens of `signIns`; `fetch` is a test's own. */
 export function createGraphClient(
 	accounts: AccountList,
-	signIns: Pick<SignInFlow, "accessToken">,
+	signIns: Pick<SignInFlow, "accessToken" | "renewedToken">,
 	fetch: FetchFunction = globalThis.fetch,
 ): GraphClient {
 	const inTurn = createAccountQueue();
@@ -76,9 +76,9 @@ export function createGraphClient(
 			if (text !== undefined && !sent.has("Content-Type")) {
 				sent.set("Content-Type", typeof body === "string" ? "text/plain" : "application/json");
 			}
-			const send = async (renew: boolean) => {
+			const send = async (tokenOf: (email: string) => Promise<string>) => {
 				// Set last: a caller's own Authorization never stands.
-				sent.set("Authorization", `Bearer ${await signIns.accessToken(email, renew)}`);
+				sent.set("Authorization", `Bearer ${await tokenOf(email)}`);
 				const timeout = AbortSignal.timeout(CALL_TIMEOUT_MS);
 				return fetch(url, {
 					method,
@@ -88,11 +88,11 @@ export function createGraphClient(
 				});
 			};
 			return inTurn(email, async () => {
-				let response = await retryWhileThrottled(() => send(false), signal);
+				let response = await retryWhileThrottled(() => send(signIns.accessToken), signal);
 				if (response.status === 401) {
 					// Ended early at Microsoft: renewed once. Graph did nothing with a 401, so a change isn't made twice.
 					await response.body?.cancel();
-					response = await retryWhileThrottled(() => send(true), signal);
+					response = await retryWhileThrottled(() => send(signIns.renewedToken), signal);
 				}
 				return graphAnswerOf(email, response);
 			});

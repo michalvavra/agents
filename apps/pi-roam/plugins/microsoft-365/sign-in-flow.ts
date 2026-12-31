@@ -18,8 +18,10 @@ export type FetchFunction = typeof fetch;
 
 /** A connection's sign-ins at Microsoft. */
 export type SignInFlow = {
-	/** `email`'s access token, refreshed when it is about to run out, or always with `renew`. */
-	accessToken(email: string, renew?: boolean): Promise<string>;
+	/** `email`'s access token, refreshed when it is about to run out. */
+	accessToken(email: string): Promise<string>;
+	/** `email`'s access token, always refreshed first. */
+	renewedToken(email: string): Promise<string>;
 	/** Starts `account`'s sign-in, ending one still waiting; answers the page at Microsoft to open. */
 	startSignIn(account: AccountApp): Promise<string>;
 	/** Ends `email`'s sign-in if it is the one waiting: its account went or signs in through another app. */
@@ -70,6 +72,19 @@ export function createSignInFlow(
 		return next;
 	};
 
+	const signInOf = async (email: string): Promise<MicrosoftSignIn> => {
+		const signIn = await store.read(email);
+		if (signIn === undefined) throw signedOutError(email);
+		return signIn;
+	};
+
+	const renewedTokenOf = async (signIn: MicrosoftSignIn): Promise<string> => {
+		const { email } = signIn;
+		const running = refreshing.get(email) ?? refresh(signIn).finally(() => refreshing.delete(email));
+		refreshing.set(email, running);
+		return (await running).accessToken;
+	};
+
 	/** Keeps the sign-in that `code`, brought back by the browser, stands for. */
 	const finishSignIn = async (account: AccountApp, code: string, verifier: string) => {
 		const { email, clientId, tenant } = account;
@@ -91,14 +106,12 @@ export function createSignInFlow(
 	};
 
 	return {
-		async accessToken(email, renew = false) {
-			const signIn = await store.read(email);
-			if (signIn === undefined) throw signedOutError(email);
-			if (!renew && signIn.expiresAt - Date.now() > REFRESH_BEFORE_MS) return signIn.accessToken;
-			const running = refreshing.get(email) ?? refresh(signIn).finally(() => refreshing.delete(email));
-			refreshing.set(email, running);
-			return (await running).accessToken;
+		async accessToken(email) {
+			const signIn = await signInOf(email);
+			return signIn.expiresAt - Date.now() > REFRESH_BEFORE_MS ? signIn.accessToken : renewedTokenOf(signIn);
 		},
+
+		renewedToken: async (email) => renewedTokenOf(await signInOf(email)),
 
 		async startSignIn(account) {
 			const redirect = new URL(redirectUri);
