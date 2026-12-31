@@ -20,6 +20,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { Things } from "@earendil-works/pi-roam/v1/server";
 import { owner, testServer, within } from "@earendil-works/pi-roam/v1/testing";
+import { UNNEEDED_BUILT_INS } from "../../../shared/unneeded-built-ins.ts";
 import { UsageOverviewKind } from "../contract.ts";
 import { followTypesafeSignIn, TYPESAFE_SOURCE, type WatchSignIn } from "../typesafe-source.server.ts";
 
@@ -35,7 +36,7 @@ async function serverWithTypesafe(options: Partial<Parameters<typeof testServer>
 	await mkdir(dataDir, { mode: 0o700 });
 	const models = join(dataDir, "models.json");
 	await writeFile(models, JSON.stringify({ providers: { typesafe: { apiKey: "made-up-key" } } }), { mode: 0o600 });
-	const server = await testServer({ plugins: [ROOT], ...options, dataDir }, context);
+	const server = await testServer({ plugins: [ROOT], leaveOut: UNNEEDED_BUILT_INS, ...options, dataDir }, context);
 	return {
 		server,
 		models,

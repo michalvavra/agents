@@ -43,6 +43,7 @@ import {
 } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
 import { type HeldThing, SessionSettings } from "@earendil-works/pi-roam/v1/worker/harness";
+import { UNNEEDED_BUILT_INS } from "../../../shared/unneeded-built-ins.ts";
 import type { AvailableModels } from "../available-models.ts";
 import {
 	DEFAULT_SIDEBAR_LIMIT,
@@ -96,7 +97,10 @@ const PROVIDER = {
 beforeEach(async () => {
 	reads = 0;
 	readAcme = async () => ({ plan: "Pro", windows: [LIMIT] });
-	server = await testServer({ plugins: [ROOT, TEST_MODEL_PROVIDER], facets: [PROVIDER] }, context);
+	server = await testServer(
+		{ plugins: [ROOT, TEST_MODEL_PROVIDER], facets: [PROVIDER], leaveOut: UNNEEDED_BUILT_INS },
+		context,
+	);
 	pi = await server.host.root(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx), context);
 });
 afterEach(() => server?.close(context));
@@ -259,7 +263,10 @@ describe("the Usage thing", () => {
 			self.contribute(SubscriptionSources, [{ ...ACME, billing: "usage", limitGroups: [] }]),
 		);
 		const facets = [{ name: "acme.provider", facet }];
-		server = await testServer({ plugins: [ROOT, TEST_MODEL_PROVIDER], facets }, context);
+		server = await testServer(
+			{ plugins: [ROOT, TEST_MODEL_PROVIDER], facets, leaveOut: UNNEEDED_BUILT_INS },
+			context,
+		);
 		pi = await server.host.root(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx), context);
 		await withUsage(await owner(server, context), async (usage, ctx) => {
 			const { rules } = await until(usage.modelPreferences!, () => true, within("the rules", ctx));

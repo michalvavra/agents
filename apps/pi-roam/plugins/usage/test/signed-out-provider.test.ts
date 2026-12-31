@@ -9,13 +9,17 @@ import { Things } from "@earendil-works/pi-roam/v1/server";
 import { owner, TEST_MODEL_PROVIDER, testHarness, testServer, within } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
 import type { AvailableModels } from "../available-models.ts";
+import { UNNEEDED_BUILT_INS } from "../../../shared/unneeded-built-ins.ts";
 import { UsageOverviewKind } from "../contract.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const ACME = fileURLToPath(new URL("../../../test-plugins/acme-models", import.meta.url));
 
 it("tells agents of a signed out provider that lists no models", async () => {
-	const server = await testServer({ plugins: [ROOT, ACME, TEST_MODEL_PROVIDER] }, context);
+	const server = await testServer(
+		{ plugins: [ROOT, ACME, TEST_MODEL_PROVIDER], leaveOut: UNNEEDED_BUILT_INS },
+		context,
+	);
 	try {
 		const harness = await testHarness(server, { plugins: [ROOT, ACME] }, context);
 		try {
