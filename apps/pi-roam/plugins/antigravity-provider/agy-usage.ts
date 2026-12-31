@@ -5,7 +5,7 @@ import type { EpochMs } from "@earendil-works/pi-roam/v1";
 import { redactedStart, redactSecrets } from "../../shared/secret-redaction.ts";
 import type { LimitGroup, SubscriptionReading, UsageWindow } from "../usage/sources.ts";
 import { fieldsOf } from "./acp-updates.ts";
-import { readAgyAccount, readAgyPlan } from "./agy-account.ts";
+import { readAgyAccount, readAgyPlan } from "./agy-check.ts";
 import { type AgyEnvironment, requireAgyCommand, runAgyCommand } from "./agy-cli.ts";
 import { definedFields } from "./defined-fields.ts";
 
