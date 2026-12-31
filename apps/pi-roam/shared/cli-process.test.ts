@@ -1,6 +1,9 @@
+// Running a CLI, ending it with everything it started, and how Windows starts one. With real processes, except for
+// Windows' launches, which are only built and read.
+
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { it } from "node:test";
+import { describe, it } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { buildCliLaunch, killCliProcessTree, runCliCommand, spawnCliProcess } from "./cli-process.ts";
 
@@ -36,95 +39,102 @@ async function assertEnds(pid: number): Promise<void> {
 	}
 }
 
-it("captures both outputs, the exit code, the environment and the folder", async () => {
-	const script = `
-		process.stdout.write(process.env.CLI_TEST + " " + process.cwd());
-		process.stderr.write("problem");
-		process.exitCode = 3;
-	`;
-	const result = await runScript(script, { env: { ...process.env, CLI_TEST: "žluť" }, cwd: import.meta.dirname });
-	assert.deepEqual(result, {
-		code: 3,
-		stdout: `žluť ${import.meta.dirname}`,
-		stderr: "problem",
-		timedOut: false,
+// Side by side: each has processes of its own. The cases that mock `process.kill` come after, one at a time.
+describe("a CLI's process", { concurrency: true }, () => {
+	it("captures both outputs, the exit code, the environment and the folder", async () => {
+		const script = `
+			process.stdout.write(process.env.CLI_TEST + " " + process.cwd());
+			process.stderr.write("problem");
+			process.exitCode = 3;
+		`;
+		const result = await runScript(script, { env: { ...process.env, CLI_TEST: "žluť" }, cwd: import.meta.dirname });
+		assert.deepEqual(result, {
+			code: 3,
+			stdout: `žluť ${import.meta.dirname}`,
+			stderr: "problem",
+			timedOut: false,
+		});
 	});
-});
 
-it("rejects when the command can't start", async () => {
-	await assert.rejects(runCliCommand("no-such-cli-command", [], { timeoutMs: 20_000 }), { code: "ENOENT" });
-});
-
-it("waits for output that comes after the exit", async () => {
-	const late = `setTimeout(() => process.stdout.write("late"), 300)`;
-	const result = await runScript(`
-		const { spawn } = require("node:child_process");
-		spawn(process.execPath, ["-e", ${JSON.stringify(late)}], { stdio: "inherit" }).unref();
-		process.stdout.write("early ");
-	`);
-	assert.equal(result.stdout, "early late");
-	assert.equal(result.code, 0);
-});
-
-it("keeps the first bytes of each output, whole characters only, and reads the rest", async () => {
-	const script = `process.stdout.write("aé".repeat(500_000)); process.stderr.write("abcdef");`;
-	const result = await runScript(script, { maxStdoutBytes: 5, maxStderrBytes: 6 });
-	assert.deepEqual(result, { code: 0, stdout: "aéa", stderr: "abcdef", timedOut: false });
-});
-
-it("ends the whole process tree at the timeout, keeping the output so far", async () => {
-	const result = await runScript(PARENT_SCRIPT, { timeoutMs: 1_500 });
-	assert.equal(result.timedOut, true);
-	assert.notEqual(result.code, 0);
-	await assertEnds(Number(result.stdout));
-});
-
-it("ends what outlived the command at the timeout", { skip: posixOnly }, async () => {
-	const result = await runScript(PARENT_SCRIPT.replace("setInterval(() => {}, 1000);\n", "child.unref();\n"), {
-		timeoutMs: 1_500,
+	it("rejects when the command can't start", async () => {
+		await assert.rejects(runCliCommand("no-such-cli-command", [], { timeoutMs: 20_000 }), { code: "ENOENT" });
 	});
-	assert.equal(result.timedOut, true);
-	assert.equal(result.code, 0);
-	await assertEnds(Number(result.stdout));
-});
 
-it("answers at the timeout when a process out of the tree's reach holds the output", { skip: posixOnly }, async () => {
-	const script = PARENT_SCRIPT.replace('stdio: "inherit"', 'stdio: "inherit", detached: true');
-	const result = await runScript(script, { timeoutMs: 1_500 });
-	assert.equal(result.timedOut, true);
-	process.kill(Number(result.stdout), "SIGKILL");
-});
+	it("waits for output that comes after the exit", async () => {
+		const late = `setTimeout(() => process.stdout.write("late"), 300)`;
+		const result = await runScript(`
+			const { spawn } = require("node:child_process");
+			spawn(process.execPath, ["-e", ${JSON.stringify(late)}], { stdio: "inherit" }).unref();
+			process.stdout.write("early ");
+		`);
+		assert.equal(result.stdout, "early late");
+		assert.equal(result.code, 0);
+	});
 
-it("rejects with the abort's reason, before the start and during the run", async () => {
-	const reason = new Error("stopped");
-	await assert.rejects(runScript("", { signal: AbortSignal.abort(reason) }), reason);
-	const abort = new AbortController();
-	const run = runScript(PARENT_SCRIPT, { signal: abort.signal });
-	setTimeout(() => abort.abort(reason), 200);
-	await assert.rejects(run, reason);
-});
+	it("keeps the first bytes of each output, whole characters only, and reads the rest", async () => {
+		const script = `process.stdout.write("aé".repeat(500_000)); process.stderr.write("abcdef");`;
+		const result = await runScript(script, { maxStdoutBytes: 5, maxStderrBytes: 6 });
+		assert.deepEqual(result, { code: 0, stdout: "aéa", stderr: "abcdef", timedOut: false });
+	});
 
-it("kills the process and its own processes", async () => {
-	const child = spawnCliProcess(process.execPath, ["-e", PARENT_SCRIPT], { stdio: ["ignore", "pipe", "ignore"] });
-	assert.ok(child.stdout);
-	const [printed] = await once(child.stdout, "data");
-	killCliProcessTree(child);
-	await once(child, "close");
-	await assertEnds(Number(printed));
-	killCliProcessTree(child);
-});
+	it("ends the whole process tree at the timeout, keeping the output so far", async () => {
+		const result = await runScript(PARENT_SCRIPT, { timeoutMs: 1_500 });
+		assert.equal(result.timedOut, true);
+		assert.notEqual(result.code, 0);
+		await assertEnds(Number(result.stdout));
+	});
 
-it("asks with SIGTERM first, and forces what ignores it", { skip: posixOnly }, async () => {
-	const start = async (onTerm: string) => {
-		const script = `process.on("SIGTERM", () => { ${onTerm} }); console.log("ready"); setInterval(() => {}, 1000);`;
-		const child = spawnCliProcess(process.execPath, ["-e", script], { stdio: ["ignore", "pipe", "ignore"] });
+	it("ends what outlived the command at the timeout", { skip: posixOnly }, async () => {
+		const result = await runScript(PARENT_SCRIPT.replace("setInterval(() => {}, 1000);\n", "child.unref();\n"), {
+			timeoutMs: 1_500,
+		});
+		assert.equal(result.timedOut, true);
+		assert.equal(result.code, 0);
+		await assertEnds(Number(result.stdout));
+	});
+
+	it(
+		"answers at the timeout when a process out of the tree's reach holds the output",
+		{ skip: posixOnly },
+		async () => {
+			const script = PARENT_SCRIPT.replace('stdio: "inherit"', 'stdio: "inherit", detached: true');
+			const result = await runScript(script, { timeoutMs: 1_500 });
+			assert.equal(result.timedOut, true);
+			process.kill(Number(result.stdout), "SIGKILL");
+		},
+	);
+
+	it("rejects with the abort's reason, before the start and during the run", async () => {
+		const reason = new Error("stopped");
+		await assert.rejects(runScript("", { signal: AbortSignal.abort(reason) }), reason);
+		const abort = new AbortController();
+		const run = runScript(PARENT_SCRIPT, { signal: abort.signal });
+		setTimeout(() => abort.abort(reason), 200);
+		await assert.rejects(run, reason);
+	});
+
+	it("kills the process and its own processes", async () => {
+		const child = spawnCliProcess(process.execPath, ["-e", PARENT_SCRIPT], { stdio: ["ignore", "pipe", "ignore"] });
 		assert.ok(child.stdout);
-		await once(child.stdout, "data");
-		killCliProcessTree(child, { signal: "SIGTERM", forceAfterMs: 500 });
-		return once(child, "close");
-	};
-	assert.deepEqual(await start("process.exit(7)"), [7, null]);
-	assert.deepEqual(await start(""), [null, "SIGKILL"]);
+		const [printed] = await once(child.stdout, "data");
+		killCliProcessTree(child);
+		await once(child, "close");
+		await assertEnds(Number(printed));
+		killCliProcessTree(child);
+	});
+
+	it("asks with SIGTERM first, and forces what ignores it", { skip: posixOnly }, async () => {
+		const start = async (onTerm: string) => {
+			const script = `process.on("SIGTERM", () => { ${onTerm} }); console.log("ready"); setInterval(() => {}, 1000);`;
+			const child = spawnCliProcess(process.execPath, ["-e", script], { stdio: ["ignore", "pipe", "ignore"] });
+			assert.ok(child.stdout);
+			await once(child.stdout, "data");
+			killCliProcessTree(child, { signal: "SIGTERM", forceAfterMs: 500 });
+			return once(child, "close");
+		};
+		assert.deepEqual(await start("process.exit(7)"), [7, null]);
+		assert.deepEqual(await start(""), [null, "SIGKILL"]);
+	});
 });
 
 /** Starts a CLI that ends at once and leaves a process of its own, whose output is `stdout`; its id. */
