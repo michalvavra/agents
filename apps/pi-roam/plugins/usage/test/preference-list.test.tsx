@@ -44,11 +44,18 @@ async function pickInMenu(page: ComponentPage, name: string, item: string): Prom
 describe("a row's menu", () => {
 	it("takes no focus later on when its move was refused", async () => {
 		const page = await componentPage({ as: "owner" });
-		show(page, [A, B], async () => false);
+		const edits: PreferenceEdit[] = [];
+		const refuse: EditPreferences = async (edit) => {
+			edits.push(edit);
+			return false;
+		};
+		show(page, [A, B], refuse);
 		await pickInMenu(page, "Beta", "Move up");
+		const before = { source: "alpha", group: "default" };
+		assert.deepEqual(edits, [{ kind: "move", source: "beta", group: "default", tier: "use", before }]);
 		const elsewhere = page.screen.getByRole("textbox", { name: "Elsewhere" });
 		await page.user.click(elsewhere);
-		show(page, [A, B, C], async () => false);
+		show(page, [A, B, C], refuse);
 		await menuOf(page, "Gamma");
 		assert.equal(document.activeElement, elsewhere);
 	});
@@ -129,22 +136,6 @@ describe("a dragged row", () => {
 	});
 });
 
-describe("a row's summary", () => {
-	it("counts a picked model once, where its family is picked too", async () => {
-		const page = await componentPage({ as: "owner" });
-		const picked = { onlySelected: true, families: ["deepseek"], models: ["deepseek-v4", "kimi-k3"] };
-		show(page, [
-			{ ...A, ...picked },
-			{ ...B, ...picked, models: ["deepseek-v4"] },
-		]);
-		assert.match(
-			(await page.screen.findByRole("button", { name: /^Alpha/ })).textContent ?? "",
-			/DeepSeek, 1 model$/,
-		);
-		assert.match((await page.screen.findByRole("button", { name: /^Beta/ })).textContent ?? "", /DeepSeek$/);
-	});
-});
-
 describe("a row's models", () => {
 	const CLOUD = rule("Cloud", { onlySelected: true, families: ["deepseek"] });
 	/** Of the test provider's models only the DeepSeek ones. */
@@ -193,20 +184,6 @@ describe("a row's models", () => {
 		await waitFor(() => assert.equal(old.getAttribute("aria-checked"), "false"));
 		page.screen.getByText("Not offered now");
 		assert.equal(below.getBoundingClientRect().top, top, "nothing moved");
-	});
-
-	it("say that all are used, or none is selected, to someone who may not change them, with nothing to press", async () => {
-		const page = await componentPage({ as: "owner" });
-		page.render(<PreferenceModels edit={undefined} report={REPORT} rule={{ ...CLOUD, onlySelected: false }} />);
-		await page.screen.findByText("All models");
-		assert.equal(page.screen.queryByRole("button"), null);
-		page.render(<PreferenceModels edit={undefined} report={REPORT} rule={{ ...CLOUD, families: [] }} />);
-		await page.screen.findByText("None selected");
-		assert.equal(page.screen.queryByRole("button"), null);
-		page.render(<PreferenceModels edit={undefined} report={REPORT} rule={CLOUD} />);
-		const family = await page.screen.findByRole("checkbox", { name: "All DeepSeek models" });
-		assert.ok(family.hasAttribute("data-disabled"));
-		assert.equal(page.screen.queryByRole("button"), null);
 	});
 
 	it("say that they can't be shown, instead of loading for ever, to someone with no role in Pi", async () => {

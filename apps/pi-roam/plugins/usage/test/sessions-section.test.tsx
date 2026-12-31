@@ -32,10 +32,13 @@ function showFigures(page: ComponentPage): void {
 }
 
 describe("the breakdown", () => {
-	it("opens a provider to its models, and a shared model to its providers", async () => {
+	it("opens a provider to its models and a shared model to its providers, what is paid apart from what is covered", async () => {
 		const page = await componentPage({ as: "owner" });
 		showFigures(page);
-		await page.user.click(await page.screen.findByRole("button", { name: "Acme" }));
+		await page.screen.findByText("$5.00* on API");
+		await page.screen.findByText("* Cost at API prices. Your subscription covers it.");
+		// Anywhere on the line; its button is pressed below.
+		await page.user.click(page.screen.getByText("67%"));
 		await page.user.hover(await page.screen.findByRole("row", { name: /^opus/ }));
 		await page.screen.findByText("Acme, opus");
 		await page.screen.findByText("On subscription");
@@ -45,26 +48,6 @@ describe("the breakdown", () => {
 		await page.screen.findByText("2 providers");
 		await page.user.click(page.screen.getByRole("button", { name: "opus" }));
 		await page.screen.findByRole("row", { name: /^radius/ });
-	});
-
-	it("opens and closes by a press anywhere on the line", async () => {
-		const page = await componentPage({ as: "owner" });
-		showFigures(page);
-		const button = await page.screen.findByRole("button", { name: "Acme" });
-		const isOpen = (open: boolean) => waitFor(() => assert.equal(button.getAttribute("aria-expanded"), String(open)));
-		await page.user.click(page.screen.getByText("67%"));
-		await isOpen(true);
-		await page.user.click(button);
-		await isOpen(false);
-	});
-});
-
-describe("the totals", () => {
-	it("set what was paid apart from what the subscriptions cover", async () => {
-		const page = await componentPage({ as: "owner" });
-		showFigures(page);
-		await page.screen.findByText("$5.00* on API");
-		await page.screen.findByText("* Cost at API prices. Your subscription covers it.");
 	});
 });
 

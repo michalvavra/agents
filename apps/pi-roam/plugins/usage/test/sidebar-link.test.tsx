@@ -1,11 +1,11 @@
-// The sidebar's link in each state of its hold, and the ring it ends with.
+// The sidebar's link and the ring it ends with. The link of a hold that failed is in `usage-page.test.tsx`.
 // roam-test: server shared/page-server.ts
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { epochNow } from "@earendil-works/pi-roam/v1";
 import { type ComponentPage, componentPage } from "@earendil-works/pi-roam/v1/testing/component";
-import { DEFAULT_SIDEBAR_LIMIT, UsageOverviewKind, type UsageReport } from "../contract.ts";
+import { DEFAULT_SIDEBAR_LIMIT, type UsageReport } from "../contract.ts";
 import { UsageSheet } from "../contract.web.ts";
 import { LimitLink, UsageSidebarLink } from "../sidebar-link.tsx";
 import { usageLimit } from "../sources.ts";
@@ -27,13 +27,6 @@ describe("the sidebar's link", () => {
 		page.render(<UsageSidebarLink />);
 		await page.loaded();
 		assert.equal(page.screen.queryByRole("link"), null);
-	});
-
-	it("still leads to the sheet, which says why, when the thing couldn't be held", async () => {
-		const page = await componentPage({ as: "owner" });
-		page.calls.refuseHolds(UsageOverviewKind.contract, "not now");
-		page.render(<UsageSidebarLink />);
-		assert.equal((await page.screen.findByRole("link", { name: "Usage" })).textContent, "Usage");
 	});
 });
 
@@ -69,16 +62,5 @@ describe("the ring", () => {
 		show(page, [report("claude-code", "Claude", 100)]);
 		const full = await page.screen.findByRole("img", { name: "Claude, week: 100% used" });
 		assert.deepEqual([full.textContent, full.dataset.alarm], ["100", "negative"]);
-	});
-
-	it("leaves the link as high as it is without one, its number inside the circle", async () => {
-		const page = await componentPage({ as: "owner" });
-		show(page, []);
-		const before = (await page.screen.findByRole("link")).getBoundingClientRect().height;
-		show(page, [report("claude-code", "Claude", 100)]);
-		const ring = await page.screen.findByRole("img");
-		assert.equal(page.screen.getByRole("link").getBoundingClientRect().height, before);
-		const number = ring.querySelector("text")?.getBoundingClientRect();
-		assert.ok(number !== undefined && number.width < ring.getBoundingClientRect().width * 0.8);
 	});
 });

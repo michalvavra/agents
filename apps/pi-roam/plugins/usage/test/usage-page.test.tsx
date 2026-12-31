@@ -8,6 +8,7 @@ import { componentPage } from "@earendil-works/pi-roam/v1/testing/component";
 import type { ViewRoute } from "@earendil-works/pi-roam/v1/web";
 import { UsageOverviewKind } from "../contract.ts";
 import type { UsageSection } from "../contract.web.ts";
+import { UsageSidebarLink } from "../sidebar-link.tsx";
 import { UsageSheetView } from "../usage-page.tsx";
 
 /** The sheet's piece of the address at `value`, its moves noted in `moves`. */
@@ -17,19 +18,6 @@ function routeAt(value: UsageSection, moves: UsageSection[] = []): ViewRoute<Usa
 }
 
 describe("the sheet", () => {
-	it("says there are no subscriptions instead of loading for ever", async () => {
-		const page = await componentPage({ as: "owner" });
-		page.render(<UsageSheetView close={() => {}} route={routeAt("subscriptions")} />);
-		await page.screen.findByText(/No subscriptions yet/);
-	});
-
-	it("reads the sessions once their tab shows", async () => {
-		const page = await componentPage({ as: "owner" });
-		page.render(<UsageSheetView close={() => {}} route={routeAt("sessions")} />);
-		await page.screen.findByText("No answers in this time range.");
-		await page.loaded();
-	});
-
 	it("moves between its sections in the address and closes, on a phone", async () => {
 		const page = await componentPage({ as: "owner", viewport: { width: 390, height: 844, phone: true } });
 		let closed = 0;
@@ -41,11 +29,18 @@ describe("the sheet", () => {
 		assert.equal(closed, 1);
 	});
 
-	it("says why when the thing couldn't be held", async () => {
+	it("says why when the thing couldn't be held, and the sidebar's link still leads there", async () => {
 		const page = await componentPage({ as: "owner" });
 		page.calls.refuseHolds(UsageOverviewKind.contract, "The server is too busy.");
-		page.render(<UsageSheetView close={() => {}} route={routeAt("subscriptions")} />);
+		page.render(
+			<>
+				<UsageSidebarLink />
+				<UsageSheetView close={() => {}} route={routeAt("subscriptions")} />
+			</>,
+		);
 		await page.screen.findByText(/The server is too busy/);
+		// The sheet hides what is behind it from a screen reader.
+		assert.equal((await page.screen.findByRole("link", { name: "Usage", hidden: true })).textContent, "Usage");
 	});
 
 	it("isn't available to someone with no role in Pi, whatever the address says", async () => {
@@ -53,5 +48,14 @@ describe("the sheet", () => {
 		page.render(<UsageSheetView close={() => {}} route={routeAt("sessions")} />);
 		await page.screen.findByText("Usage isn't available here.");
 		assert.equal(page.screen.queryByRole("tab"), null);
+	});
+
+	// Last: the stats it reads stay in the cache, so the server can't serve another case.
+	it("says there are no subscriptions, and reads the sessions once their tab shows, instead of loading for ever", async () => {
+		const page = await componentPage({ as: "owner" });
+		page.render(<UsageSheetView close={() => {}} route={routeAt("subscriptions")} />);
+		await page.screen.findByText(/No subscriptions yet/);
+		page.render(<UsageSheetView close={() => {}} route={routeAt("sessions")} />);
+		await page.screen.findByText("No answers in this time range.");
 	});
 });
