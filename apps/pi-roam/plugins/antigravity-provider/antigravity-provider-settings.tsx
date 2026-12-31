@@ -11,9 +11,8 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { ModelsRefreshedRow, ModelsRow } from "@earendil-works/pi-roam/v1/web/providers";
 import styles from "./antigravity-provider-settings.module.css";
-import { cliStatusTexts } from "./cli-status-texts.ts";
 import type { AntigravityProviderKind } from "./contract.ts";
-import { messages } from "./messages.ts";
+import { cliStatusTexts, messages } from "./messages.ts";
 
 /** What the provider's status line reads. */
 export const ANTIGRAVITY_STATUS_READ = ["info", "cliStatus"] as const;

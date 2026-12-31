@@ -1,10 +1,11 @@
 // The plugin's texts: every key has one, and a second catalog renders in their place. Pi Roam 1.12.0 keeps its own check
-// of this (`checkCatalog`) out of `/v1/testing`, so it is written out here.
+// of this (`checkCatalog`) out of `/v1/testing`, so it is written out here. Then what Settings says for each state a check
+// can find: pure.
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { plugin } from "@earendil-works/pi-roam/v1";
-import { messages } from "../messages.ts";
+import { cliStatusTexts, messages } from "../messages.ts";
 
 type MessageKey = Parameters<typeof messages>[0];
 
@@ -23,4 +24,29 @@ function checkCatalog(catalog: typeof messages): void {
 
 describe("the Antigravity provider's messages", () => {
 	it("have a text for every key, and a second catalog renders in their place", () => checkCatalog(messages));
+});
+
+describe("the CLI's status texts", () => {
+	it("claim a login only where there is one, and ask for one only where there is none", () => {
+		const installed = { checking: false, available: true };
+		const failed = { ...installed, detail: "network down" };
+		assert.deepEqual(
+			[
+				cliStatusTexts({ checking: true, available: false, loggedIn: false }),
+				cliStatusTexts({ checking: false, available: false, loggedIn: false }),
+				cliStatusTexts({ ...installed, loggedIn: false }),
+				cliStatusTexts({ ...installed, loggedIn: true }),
+				cliStatusTexts({ ...failed, loggedIn: true }),
+				cliStatusTexts({ ...failed, loggedIn: false }),
+			],
+			[
+				{ line: "checking", login: "loginUnknown" },
+				{ line: "statusMissing", login: "loggedOut", todo: "installInstructions" },
+				{ line: "signedOut", login: "loggedOut", todo: "loginInstructions" },
+				{ line: "signedIn", login: "loggedIn" },
+				{ line: "signedIn", login: "loggedIn" },
+				{ line: "statusUnreadable", login: "loginUnknown" },
+			],
+		);
+	});
 });
