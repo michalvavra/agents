@@ -29,10 +29,10 @@ import {
 	type ClaudeCliCheck,
 	checkClaudeCli,
 	claudePlanName,
+	discoverClaudeCatalog,
 	findClaudeCommand,
 	readClaudeVersion,
 } from "./claude-cli.ts";
-import { discoverClaudeCatalog } from "./claude-discovery.ts";
 import {
 	type AnthropicModels,
 	type ClaudeCodeModel,

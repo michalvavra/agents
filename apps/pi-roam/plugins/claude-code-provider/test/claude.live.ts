@@ -21,7 +21,7 @@ import type { AssistantMessage, Message, SimpleStreamOptions, Tool, TranscriptCo
 import { type Api, BACKGROUND_CONTEXT as context, type Model } from "@earendil-works/pi-roam/v1";
 import { ids, testPlugin } from "@earendil-works/pi-roam/v1/testing";
 import { ModelProviderCode } from "@earendil-works/pi-roam/v1/worker/providers";
-import { discoverClaudeCatalog } from "../claude-discovery.ts";
+import { discoverClaudeCatalog } from "../claude-cli.ts";
 import { claudeWorkerEnvironment } from "../claude-environment.ts";
 import { claudeModelsOfRows } from "../claude-models.ts";
 import { ANTHROPIC_MODELS } from "./claude-fixture.ts";
