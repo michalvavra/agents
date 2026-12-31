@@ -54,23 +54,6 @@ import { ClaudeCodeCliStatus } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { claudeCodeProviderPlugin } from "./plugin.ts";
 
-/** How long a whole refresh may take: its three CLI commands have 20 s each. */
-const REFRESH_DEADLINE_MS = 60_000;
-
-/** The live catalog, and the definitions a session's worker fetches (plain JSON; `null`: not offered). */
-export const ClaudeCatalog = claudeCodeProviderPlugin.local("catalog", {
-	version: 1,
-	params: {},
-	members: {
-		rows: ModelRows,
-		catalog: ModelCatalog,
-		refreshedAt: ModelsRefreshedAt,
-		cliStatus: ClaudeCodeCliStatus,
-		definition: method(obj({ model: ModelId }), unknown()),
-		refresh: method(obj({})),
-	},
-});
-
 /** What the catalog holds. */
 export type ClaudeCatalogState = {
 	/** The last check of the CLI; `undefined`: none ended yet. */
@@ -94,123 +77,72 @@ export type ClaudeCatalogEvent =
 	| { readonly kind: "listed"; readonly models: readonly ClaudeCodeModel[]; readonly at: EpochMs }
 	| { readonly kind: "failed"; readonly reason: string };
 
-const LISTED: ModelCatalog = { kind: "listed" };
+/** The live catalog, and the definitions a session's worker fetches (plain JSON; `null`: not offered). */
+export const ClaudeCatalog = claudeCodeProviderPlugin.local("catalog", {
+	version: 1,
+	params: {},
+	members: {
+		rows: ModelRows,
+		catalog: ModelCatalog,
+		refreshedAt: ModelsRefreshedAt,
+		cliStatus: ClaudeCodeCliStatus,
+		definition: method(obj({ model: ModelId }), unknown()),
+		refresh: method(obj({})),
+	},
+});
 
-/** Never `none`: a refresh also finds a new install or login, and `none` would hide Refresh models from Settings. */
-const NEVER_REFRESHED: ModelsRefreshedAt = { kind: "never" };
-
-/** The state before the first check. */
-export const INITIAL_CATALOG_STATE: ClaudeCatalogState = {
-	cli: undefined,
-	version: undefined,
-	models: [],
-	refreshedAt: NEVER_REFRESHED,
-	problem: undefined,
-};
-
-/**
- * The state before the first check when the CLI, still at `command`, listed `saved` before: as ready as it was then, for
- * a turn that can't wait for the check. Whose account it is, the check says.
- */
-export function savedCatalogState(
-	command: string,
-	{ rows, refreshedAt, plan, planTier }: SavedClaudeCatalog,
-	anthropic: AnthropicModels,
-): ClaudeCatalogState {
-	return {
-		...INITIAL_CATALOG_STATE,
-		cli: { kind: "signedIn", command, plan, planTier },
-		models: claudeModelsOfRows(rows, anthropic),
-		refreshedAt: { kind: "refreshed", at: refreshedAt },
-	};
+/** Serves `ClaudeCatalog` on `host`. */
+export function serveClaudeCatalog(host: FacetHost<PiRoamPrincipal>): void {
+	host.serve(ClaudeCatalog, (_params, self) => {
+		const state = self.writable<ClaudeCatalogState>(INITIAL_CATALOG_STATE);
+		const runtime = self.registry(ServerRuntime);
+		const refresh = self.open(
+			async (ctx) => {
+				const opened = new ClaudeCatalogRefresh(state, savedCatalogFile(runtime.value.cacheDir), ctx.abortSignal);
+				await opened.restore();
+				return opened;
+			},
+			(opened) => opened.close(),
+		);
+		self.onLive(() => refresh.value.start());
+		return {
+			rows: modelRows(
+				self,
+				self.derive([state], ([now]) => now.models.map(modelInfo)),
+			),
+			catalog: self.derive([state], ([now]) => modelCatalogOf(now)),
+			refreshedAt: self.derive([state], ([now]) => now.refreshedAt),
+			cliStatus: self.derive([state], ([now]) => cliStatusOf(now)),
+			definition: async ({ model }) => {
+				const found = state.value.models.find(({ id }) => id === model);
+				return found === undefined ? null : modelDefinition(found);
+			},
+			refresh: async () => {
+				const outcome = await refresh.value.run();
+				if (outcome.kind === "failed") throw refreshError(outcome.reason);
+				return null;
+			},
+		};
+	});
 }
 
-/** The state after `event`. Only a missing or logged-out CLI takes models away. */
-export function nextCatalogState(before: ClaudeCatalogState, event: ClaudeCatalogEvent): ClaudeCatalogState {
-	switch (event.kind) {
-		case "checked": {
-			const { cli, version, fallback } = event;
-			const checked = { ...before, cli, version, problem: undefined };
-			if (cli.kind === "missing" || cli.kind === "signedOut") {
-				return { ...checked, models: [], refreshedAt: NEVER_REFRESHED };
-			}
-			// A status that can't be read says nothing about the models held.
-			if (cli.kind === "unreadable" || before.models.length > 0) return checked;
-			return { ...checked, models: fallback, refreshedAt: NEVER_REFRESHED };
-		}
-		case "listed":
-			return {
-				...before,
-				models: event.models,
-				refreshedAt: { kind: "refreshed", at: event.at },
-				problem: undefined,
-			};
-		case "failed":
-			// Before the first check ended, there is no login to show: the failure is the status.
-			return before.cli === undefined
-				? { ...before, cli: { kind: "unreadable", detail: event.reason } }
-				: { ...before, problem: event.reason };
-	}
+/** A failed Refresh models, for the person who pressed it. */
+function refreshError(reason: string): PluginError {
+	const problem: Problem = { message: messages.message("refreshFailed"), details: reason };
+	return new PluginError(
+		claudeCodeProviderPlugin.id("refresh-failed"),
+		`claude-code-provider: the models were not refreshed: ${reason}`,
+		problem,
+	);
 }
 
-/** `fields` without the undefined ones. Chord can't send a state whose field became `undefined`: a page would miss it. */
-function definedFields<T extends object>(fields: T): T {
-	// Only keys whose value reads as undefined go, which every such field's type allows to be absent.
-	return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)) as T;
-}
-
-/** The state as the kind's public CLI status. */
-export function cliStatusOf(state: ClaudeCatalogState): ClaudeCodeCliStatus {
-	return definedFields(cliStatusFields(state));
-}
-
-function cliStatusFields({ cli, version, problem }: ClaudeCatalogState): ClaudeCodeCliStatus {
-	const unknownLogin = { checking: false, available: true, loggedIn: false, subscription: false };
-	switch (cli?.kind) {
-		case undefined:
-			return { ...unknownLogin, checking: true, available: false };
-		case "missing":
-			return { ...unknownLogin, available: false, detail: CLAUDE_INSTALL_HINT };
-		case "unreadable":
-			return { ...unknownLogin, version, path: cli.command, detail: cli.detail, diagnostic: true };
-		case "signedOut":
-			return { ...unknownLogin, version, path: cli.command, detail: CLAUDE_LOGIN_HINT };
-		case "signedIn":
-			return {
-				checking: false,
-				available: true,
-				loggedIn: true,
-				subscription: cli.plan !== undefined,
-				version,
-				path: cli.command,
-				account: cli.account,
-				plan: claudePlanName(cli),
-				detail: problem,
-			};
-	}
-}
-
-/** Whether the models can be listed: failed only when the CLI is why there are none. */
-function modelCatalogOf({ cli, models }: ClaudeCatalogState): ModelCatalog {
-	if (models.length > 0 || (cli?.kind !== "missing" && cli?.kind !== "unreadable")) return LISTED;
-	return {
-		kind: "failed",
-		message: messages.message("catalogFailed"),
-		details: cli.kind === "missing" ? CLAUDE_INSTALL_HINT : cli.detail,
-	};
-}
+/** How long a whole refresh may take: its three CLI commands have 20 s each. */
+const REFRESH_DEADLINE_MS = 60_000;
 
 /** What a refresh came to. */
 type RefreshOutcome = { readonly kind: "done" } | { readonly kind: "failed"; readonly reason: string };
 
 const DONE: RefreshOutcome = { kind: "done" };
-
-/** pi-ai's Anthropic models: their names, prices and limits. */
-async function loadAnthropicModels(): Promise<AnthropicModels> {
-	const provider = await loadProvider("anthropic");
-	if (provider === undefined) throw new Error("claude-code-provider: Pi Roam has no Anthropic provider");
-	return new Map(provider.getModels().map((model) => [model.id, model]));
-}
 
 /** The refreshes of one catalog object, one at a time; see the file's head. */
 class ClaudeCatalogRefresh {
@@ -306,49 +238,117 @@ class ClaudeCatalogRefresh {
 	}
 }
 
-/** A failed Refresh models, for the person who pressed it. */
-function refreshError(reason: string): PluginError {
-	const problem: Problem = { message: messages.message("refreshFailed"), details: reason };
-	return new PluginError(
-		claudeCodeProviderPlugin.id("refresh-failed"),
-		`claude-code-provider: the models were not refreshed: ${reason}`,
-		problem,
-	);
+/** pi-ai's Anthropic models: their names, prices and limits. */
+async function loadAnthropicModels(): Promise<AnthropicModels> {
+	const provider = await loadProvider("anthropic");
+	if (provider === undefined) throw new Error("claude-code-provider: Pi Roam has no Anthropic provider");
+	return new Map(provider.getModels().map((model) => [model.id, model]));
 }
 
-/** Serves `ClaudeCatalog` on `host`. */
-export function serveClaudeCatalog(host: FacetHost<PiRoamPrincipal>): void {
-	host.serve(ClaudeCatalog, (_params, self) => {
-		const state = self.writable<ClaudeCatalogState>(INITIAL_CATALOG_STATE);
-		const runtime = self.registry(ServerRuntime);
-		const refresh = self.open(
-			async (ctx) => {
-				const opened = new ClaudeCatalogRefresh(state, savedCatalogFile(runtime.value.cacheDir), ctx.abortSignal);
-				await opened.restore();
-				return opened;
-			},
-			(opened) => opened.close(),
-		);
-		self.onLive(() => refresh.value.start());
-		return {
-			rows: modelRows(
-				self,
-				self.derive([state], ([now]) => now.models.map(modelInfo)),
-			),
-			catalog: self.derive([state], ([now]) => modelCatalogOf(now)),
-			refreshedAt: self.derive([state], ([now]) => now.refreshedAt),
-			cliStatus: self.derive([state], ([now]) => cliStatusOf(now)),
-			definition: async ({ model }) => {
-				const found = state.value.models.find(({ id }) => id === model);
-				return found === undefined ? null : modelDefinition(found);
-			},
-			refresh: async () => {
-				const outcome = await refresh.value.run();
-				if (outcome.kind === "failed") throw refreshError(outcome.reason);
-				return null;
-			},
-		};
-	});
+/** Never `none`: a refresh also finds a new install or login, and `none` would hide Refresh models from Settings. */
+const NEVER_REFRESHED: ModelsRefreshedAt = { kind: "never" };
+
+/** The state before the first check. */
+export const INITIAL_CATALOG_STATE: ClaudeCatalogState = {
+	cli: undefined,
+	version: undefined,
+	models: [],
+	refreshedAt: NEVER_REFRESHED,
+	problem: undefined,
+};
+
+/**
+ * The state before the first check when the CLI, still at `command`, listed `saved` before: as ready as it was then, for
+ * a turn that can't wait for the check. Whose account it is, the check says.
+ */
+export function savedCatalogState(
+	command: string,
+	{ rows, refreshedAt, plan, planTier }: SavedClaudeCatalog,
+	anthropic: AnthropicModels,
+): ClaudeCatalogState {
+	return {
+		...INITIAL_CATALOG_STATE,
+		cli: { kind: "signedIn", command, plan, planTier },
+		models: claudeModelsOfRows(rows, anthropic),
+		refreshedAt: { kind: "refreshed", at: refreshedAt },
+	};
+}
+
+/** The state after `event`. Only a missing or logged-out CLI takes models away. */
+export function nextCatalogState(before: ClaudeCatalogState, event: ClaudeCatalogEvent): ClaudeCatalogState {
+	switch (event.kind) {
+		case "checked": {
+			const { cli, version, fallback } = event;
+			const checked = { ...before, cli, version, problem: undefined };
+			if (cli.kind === "missing" || cli.kind === "signedOut") {
+				return { ...checked, models: [], refreshedAt: NEVER_REFRESHED };
+			}
+			// A status that can't be read says nothing about the models held.
+			if (cli.kind === "unreadable" || before.models.length > 0) return checked;
+			return { ...checked, models: fallback, refreshedAt: NEVER_REFRESHED };
+		}
+		case "listed":
+			return {
+				...before,
+				models: event.models,
+				refreshedAt: { kind: "refreshed", at: event.at },
+				problem: undefined,
+			};
+		case "failed":
+			// Before the first check ended, there is no login to show: the failure is the status.
+			return before.cli === undefined
+				? { ...before, cli: { kind: "unreadable", detail: event.reason } }
+				: { ...before, problem: event.reason };
+	}
+}
+
+/** The state as the kind's public CLI status. */
+export function cliStatusOf(state: ClaudeCatalogState): ClaudeCodeCliStatus {
+	return definedFields(cliStatusFields(state));
+}
+
+function cliStatusFields({ cli, version, problem }: ClaudeCatalogState): ClaudeCodeCliStatus {
+	const unknownLogin = { checking: false, available: true, loggedIn: false, subscription: false };
+	switch (cli?.kind) {
+		case undefined:
+			return { ...unknownLogin, checking: true, available: false };
+		case "missing":
+			return { ...unknownLogin, available: false, detail: CLAUDE_INSTALL_HINT };
+		case "unreadable":
+			return { ...unknownLogin, version, path: cli.command, detail: cli.detail, diagnostic: true };
+		case "signedOut":
+			return { ...unknownLogin, version, path: cli.command, detail: CLAUDE_LOGIN_HINT };
+		case "signedIn":
+			return {
+				checking: false,
+				available: true,
+				loggedIn: true,
+				subscription: cli.plan !== undefined,
+				version,
+				path: cli.command,
+				account: cli.account,
+				plan: claudePlanName(cli),
+				detail: problem,
+			};
+	}
+}
+
+/** `fields` without the undefined ones. Chord can't send a state whose field became `undefined`: a page would miss it. */
+function definedFields<T extends object>(fields: T): T {
+	// Only keys whose value reads as undefined go, which every such field's type allows to be absent.
+	return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)) as T;
+}
+
+const LISTED: ModelCatalog = { kind: "listed" };
+
+/** Whether the models can be listed: failed only when the CLI is why there are none. */
+function modelCatalogOf({ cli, models }: ClaudeCatalogState): ModelCatalog {
+	if (models.length > 0 || (cli?.kind !== "missing" && cli?.kind !== "unreadable")) return LISTED;
+	return {
+		kind: "failed",
+		message: messages.message("catalogFailed"),
+		details: cli.kind === "missing" ? CLAUDE_INSTALL_HINT : cli.detail,
+	};
 }
 
 const StoredCatalog = obj({
@@ -363,6 +363,11 @@ export type SavedClaudeCatalog = Omit<Static<typeof StoredCatalog>, "rows"> & {
 	readonly rows: readonly ClaudeCatalogRow[];
 };
 
+/** The saved catalog's file under Pi's `cacheDir`. */
+export function savedCatalogFile(cacheDir: string): JsonCacheFile<SavedClaudeCatalog> {
+	return new JsonCacheFile(join(cacheDir, claudeCodeProviderPlugin.name, "catalog.json"), savedCatalogOf);
+}
+
 /** The catalog in what was `stored`; `undefined` for anything else, or without a usable row. */
 function savedCatalogOf(stored: unknown): SavedClaudeCatalog | undefined {
 	if (checkValue(StoredCatalog, stored) !== undefined) return undefined;
@@ -370,9 +375,4 @@ function savedCatalogOf(stored: unknown): SavedClaudeCatalog | undefined {
 	const catalog = stored as Static<typeof StoredCatalog>;
 	const rows = catalog.rows.flatMap((row) => claudeCatalogRowOf(row) ?? []);
 	return rows.length === 0 ? undefined : { ...catalog, rows };
-}
-
-/** The saved catalog's file under Pi's `cacheDir`. */
-export function savedCatalogFile(cacheDir: string): JsonCacheFile<SavedClaudeCatalog> {
-	return new JsonCacheFile(join(cacheDir, claudeCodeProviderPlugin.name, "catalog.json"), savedCatalogOf);
 }
