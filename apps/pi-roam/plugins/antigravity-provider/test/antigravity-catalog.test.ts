@@ -19,12 +19,14 @@ import {
 	savedModelsFile,
 	UNCHECKED_CATALOG,
 } from "../antigravity-catalog.ts";
+import { cliStatusTexts } from "../messages.ts";
 import { caseFolder } from "./agy-test-run.ts";
 
 const models = [{ id: "solo", name: "Solo", levels: [] }];
 const known = { command: "/bin/agy", version: "9.9.9" };
 const LISTED: AgyCheck = { ...known, kind: "listed", account: "ann@example.com", plan: "Pro", models };
 const FAILED: AgyCheck = { ...known, kind: "failed", account: "ann@example.com", detail: "network down" };
+const NAMELESS: AgyCheck = { command: "/bin/agy", kind: "failed", detail: "network down" };
 
 describe("the catalog's state", () => {
 	it("keeps the models over a failure, and drops them with the login or the CLI", () => {
@@ -43,11 +45,10 @@ describe("the catalog's state", () => {
 	});
 
 	it("claims a login after a failure only when agy named an account or gave models", () => {
-		const nameless: AgyCheck = { ...known, kind: "failed", detail: "network down" };
-		assert.equal(cliStatusOf(nextCatalogState(UNCHECKED_CATALOG, nameless)).loggedIn, false);
+		assert.equal(cliStatusOf(nextCatalogState(UNCHECKED_CATALOG, NAMELESS)).loggedIn, false);
 		assert.equal(cliStatusOf(nextCatalogState(UNCHECKED_CATALOG, FAILED)).loggedIn, true);
 		const listed = nextCatalogState(UNCHECKED_CATALOG, LISTED);
-		assert.equal(cliStatusOf(nextCatalogState(listed, nameless)).loggedIn, true);
+		assert.equal(cliStatusOf(nextCatalogState(listed, NAMELESS)).loggedIn, true);
 	});
 
 	it("says it was never refreshed, and that it can't list, while only failures came", () => {
@@ -75,6 +76,20 @@ describe("the catalog's state", () => {
 		const signedIn = { ...installed, loggedIn: true, account: "ann@example.com" };
 		assert.deepEqual(shown(LISTED), { ...signedIn, plan: "Pro" });
 		assert.deepEqual(shown(FAILED), { ...signedIn, detail: "network down" });
+		// What agy doesn't say is no field: Chord can't send one that is there and undefined.
+		const silent = { checking: false, available: true, loggedIn: false, path: "/bin/agy" };
+		assert.deepEqual(shown({ command: "/bin/agy", kind: "loggedOut" }), silent);
+		assert.deepEqual(shown(NAMELESS), { ...silent, detail: "network down" });
+	});
+
+	it("claims a login in Settings only where there is one, and asks for one only where there is none", () => {
+		const textsOf = (check: AgyCheck) => cliStatusTexts(cliStatusOf(nextCatalogState(UNCHECKED_CATALOG, check)));
+		assert.deepEqual(cliStatusTexts(cliStatusOf(UNCHECKED_CATALOG)), { line: "checking", login: "loginUnknown" });
+		const [missing, loggedOut] = [textsOf({ kind: "missing" }), textsOf({ ...known, kind: "loggedOut" })];
+		assert.deepEqual(missing, { line: "statusMissing", login: "loggedOut", todo: "installInstructions" });
+		assert.deepEqual(loggedOut, { line: "signedOut", login: "loggedOut", todo: "loginInstructions" });
+		for (const check of [LISTED, FAILED]) assert.deepEqual(textsOf(check), { line: "signedIn", login: "loggedIn" });
+		assert.deepEqual(textsOf(NAMELESS), { line: "statusUnreadable", login: "loginUnknown" });
 	});
 });
 

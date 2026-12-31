@@ -6,7 +6,7 @@ import fs from "node:fs";
 import { describe, it } from "node:test";
 import { eventually, fakeAgyRun, READ_TOOL, systemMessage, textOf, userMessage } from "./agy-test-run.ts";
 
-describe("a request without a conversation", () => {
+describe("a request without a conversation", { concurrency: 6 }, () => {
 	it("answers in a process of its own, which goes", async (t) => {
 		const run = fakeAgyRun(t);
 		const answer = await run.ask([userMessage("Hi")], { sessionId: "a" });

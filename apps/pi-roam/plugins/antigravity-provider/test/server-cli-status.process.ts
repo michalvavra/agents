@@ -1,5 +1,6 @@
-// The CLI's status as an open page follows it, from before the first check to each state a check can end in: over a
-// client's link, because a change Chord can't compare is dropped there while the server has it.
+// The CLI's status as an open page follows it, from before the first check to its end: over a client's link, because a
+// change Chord can't compare is dropped there while the server has it. What each check shows is in
+// `antigravity-catalog.test.ts`.
 
 import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
@@ -13,15 +14,15 @@ import { caseFolder, FAKE_AGY } from "./agy-test-run.ts";
 import { providerServer, setCaseEnv } from "./provider-server.ts";
 
 const INSTALLED = { checking: false, available: true, path: FAKE_AGY };
-const KNOWN = { ...INSTALLED, version: "9.9.9" };
 
 describe("an open Settings page's CLI status", () => {
 	for (const [state, mode, expected] of [
-		["ready", "", { ...KNOWN, loggedIn: true, account: "ann@example.com", plan: "Google AI Pro" }],
 		["ready without a version, an account or a plan", "nameless", { ...INSTALLED, loggedIn: true }],
-		["failed", "broken", { ...KNOWN, loggedIn: true, account: "ann@example.com", detail: "network down" }],
-		["failed without an account", "nameless-broken", { ...INSTALLED, loggedIn: false, detail: "network down" }],
-		["logged out", "logged-out", { ...KNOWN, loggedIn: false }],
+		[
+			"failed",
+			"broken",
+			{ ...INSTALLED, version: "9.9.9", loggedIn: true, account: "ann@example.com", detail: "network down" },
+		],
 	] as const) {
 		it(`goes from checking to ${state}`, async (t) => {
 			const release = path.join(caseFolder(t), "list");

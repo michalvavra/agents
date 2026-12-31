@@ -17,7 +17,7 @@ const fail = (message) => {
 };
 
 // An agy that says neither its version, nor whose login it has, nor the plan.
-const nameless = mode.startsWith("nameless");
+const nameless = mode === "nameless";
 if (command === "--version") {
 	if (nameless) fail("unknown flag");
 	console.log("9.9.9");
@@ -34,7 +34,7 @@ if (command === "models") {
 	const release = process.env.FAKE_AGY_LIST_RELEASE;
 	while (release && !fs.existsSync(release)) await new Promise((resolve) => setTimeout(resolve, 5));
 	if (mode === "logged-out") fail("Error: Please sign in to view available models.");
-	if (mode.endsWith("broken")) fail("network down");
+	if (mode === "broken") fail("network down");
 	if (mode === "models-hang") setInterval(() => {}, 1000);
 	else {
 		console.log(

@@ -3,7 +3,7 @@
 import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { AGY_LIMIT_GROUPS, parseAgyUsage, usageGroupName } from "../agy-usage.ts";
+import { AGY_LIMIT_GROUPS, parseAgyUsage } from "../agy-usage.ts";
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -57,14 +57,6 @@ describe("agy's usage", () => {
 		const [window] = parseAgyUsage(JSON.stringify({ status: "SUCCESS", command: { data: { groups } } }));
 		assert.equal(window?.group, "Other");
 		assert.ok(AGY_LIMIT_GROUPS.every(({ key }) => key !== window?.group));
-	});
-
-	it("names groups briefly", () => {
-		assert.deepEqual(["Gemini Models", "Claude and GPT models", "Other models"].map(usageGroupName), [
-			"Gemini",
-			"Claude & GPT",
-			"Other",
-		]);
 	});
 
 	it("fails with what agy said", () => {

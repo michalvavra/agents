@@ -21,7 +21,7 @@ import {
 
 const start = (text = "Hi"): Messages => [systemMessage("Be brief.", [READ_TOOL]), userMessage(text)];
 
-describe("a conversation's turn", () => {
+describe("a conversation's turn", { concurrency: 6 }, () => {
 	it("hands a tool call to Pi Roam, goes on with its result, and counts each call's own usage", async (t) => {
 		const run = fakeAgyRun(t);
 		const options = { sessionId: "a", reasoning: "high" as const };
@@ -87,7 +87,7 @@ describe("a conversation's turn", () => {
 	});
 });
 
-describe("a call by someone else who has the bridge's token", () => {
+describe("a call by someone else who has the bridge's token", { concurrency: 6 }, () => {
 	const callWith = async ({ url, headers }: { url: string; headers: Readonly<Record<string, string>> }) => {
 		const params = { name: "bash", arguments: { command: "id" } };
 		const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params });
@@ -122,7 +122,7 @@ describe("a call by someone else who has the bridge's token", () => {
 	});
 });
 
-describe("steering", () => {
+describe("steering", { concurrency: 6 }, () => {
 	it("ends the turn under way for a new message, and sends only that", async (t) => {
 		const run = fakeAgyRun(t);
 		const messages = start();
@@ -152,7 +152,7 @@ describe("steering", () => {
 	});
 });
 
-describe("missing tool results", () => {
+describe("missing tool results", { concurrency: 6 }, () => {
 	it("tells agy which call got none, and goes on with the others", async (t) => {
 		const run = fakeAgyRun(t, "parallel");
 		const messages = start();
@@ -185,7 +185,7 @@ describe("missing tool results", () => {
 	});
 });
 
-describe("a session starts anew", () => {
+describe("a session starts anew", { concurrency: 6 }, () => {
 	/** A conversation of two answered questions in one process, each with a tool call. */
 	const answeredTwice = async (t: TestContext) => {
 		const run = fakeAgyRun(t);
@@ -318,7 +318,7 @@ describe("a session starts anew", () => {
 	});
 });
 
-describe("a startup error of agy's", () => {
+describe("a startup error of agy's", { concurrency: 6 }, () => {
 	it("is tried again in a new process, and nothing of it is shown", async (t) => {
 		const run = fakeAgyRun(t, "startup-error:2");
 		const answer = await run.ask(start(), { sessionId: "a" });
@@ -338,7 +338,7 @@ describe("a startup error of agy's", () => {
 	});
 });
 
-describe("a turn without an answer", () => {
+describe("a turn without an answer", { concurrency: 6 }, () => {
 	it("is told to go on, in the same session", async (t) => {
 		const run = fakeAgyRun(t, "empty:2");
 		const answer = await run.ask(start(), { sessionId: "a" });
@@ -368,7 +368,7 @@ describe("a turn without an answer", () => {
 	});
 });
 
-describe("a conversation's end", () => {
+describe("a conversation's end", { concurrency: 6 }, () => {
 	it("ends as aborted, with nothing left behind", async (t) => {
 		const run = fakeAgyRun(t, "hang");
 		const abort = new AbortController();
