@@ -15,129 +15,6 @@ import { reportError } from "@earendil-works/pi-roam/v1";
 import { redactedErrorText } from "../../shared/secret-redaction.ts";
 import type { AnthropicStreamEvent, NativeMessage } from "./native-protocol.ts";
 
-/** Headers of one connection, not of the request: Node makes the upstream's own. */
-const STRIPPED_REQUEST_HEADERS = new Set([
-	"host",
-	"connection",
-	"content-length",
-	"transfer-encoding",
-	"proxy-authorization",
-	"proxy-connection",
-	"accept-encoding",
-]);
-
-const STRIPPED_RESPONSE_HEADERS = new Set(["connection", "transfer-encoding", "server", "date"]);
-
-/** The most kept of an error answer's body. */
-const ERROR_BODY_BYTES = 65_536;
-
-/** What a turn does with its one request. */
-export type RelayTurnOptions = {
-	readonly onEvent?: (event: AnthropicStreamEvent) => void;
-	/** Claude Code's request `body` as it is to go out, with the betas it needs then. */
-	readonly rewrite?: (body: Buffer) => { readonly body: Buffer; readonly betas: readonly string[] };
-};
-
-/** One turn's request through the relay: what became of it so far. */
-export class RelayTurn {
-	readonly options: RelayTurnOptions;
-	readonly capture: AnthropicCapture;
-	/** Its one request came. */
-	used = false;
-	/** How many more came, and were refused. */
-	denied = 0;
-	/** No request is taken any more. */
-	finished = false;
-	/** Anthropic's HTTP status. */
-	status: number | undefined;
-	requestId: string | undefined;
-	/** Why the relay itself failed. */
-	failure: string | undefined;
-	/** The connection to Anthropic failed before any status. */
-	upstreamFailed = false;
-	/** The start of an answer that is no success. */
-	errorBody: Buffer = Buffer.alloc(0);
-
-	/** A turn no request came for yet. */
-	constructor(options: RelayTurnOptions) {
-		this.options = options;
-		this.capture = new AnthropicCapture(options.onEvent);
-	}
-
-	/** What Anthropic said went wrong; empty when it said nothing. */
-	errorText(): string {
-		if (this.capture.error !== undefined) return this.capture.error.text;
-		const text = this.errorBody.toString("utf8");
-		try {
-			// Anthropic's error body, or a proxy's page: the message is checked.
-			const payload = JSON.parse(text) as { error?: { message?: unknown } } | null;
-			return typeof payload?.error?.message === "string" ? payload.error.message : text;
-		} catch {
-			return text;
-		}
-	}
-}
-
-/**
- * A relay failure in words, with what Node keeps outside `message`: a connection error's reason is its `code`, and an
- * attempt at every address of a host fails with an `AggregateError` without a message.
- */
-export function describeRelayFailure(error: unknown): string {
-	if (!(error instanceof Error)) return "UnknownError";
-	let text = error.message ? `${error.name}: ${error.message}` : error.name;
-	if ("code" in error && typeof error.code === "string" && !text.includes(error.code)) text += ` (${error.code})`;
-	if (error instanceof AggregateError && error.errors.length > 0) {
-		text += ` [${error.errors.map(describeRelayFailure).join("; ")}]`;
-	}
-	return text;
-}
-
-/** `address` as an upstream: HTTPS, or HTTP on this machine for tests. Throws for any other. */
-function checkedUpstream(address: string): URL {
-	const url = new URL(address);
-	const loopback = ["127.0.0.1", "[::1]", "localhost"].includes(url.hostname);
-	const secure = url.protocol === "https:" || (url.protocol === "http:" && loopback);
-	if (!secure || url.username || url.password || url.search || url.hash) {
-		throw new Error("Claude Code upstream must be HTTPS or a loopback HTTP fixture");
-	}
-	return url;
-}
-
-function keptHeaders(headers: http.IncomingHttpHeaders, stripped: ReadonlySet<string>): http.OutgoingHttpHeaders {
-	return Object.fromEntries(
-		Object.entries(headers).filter(([name, value]) => value !== undefined && !stripped.has(name)),
-	);
-}
-
-/** The `anthropic-beta` header `existing` with `added`, each once. */
-function mergedBetas(existing: string | string[] | undefined, added: readonly string[]): string {
-	const own = [existing ?? []].flat().flatMap((value) => value.split(","));
-	return [...new Set([...own.map((value) => value.trim()).filter(Boolean), ...added])].join(",");
-}
-
-async function readRequestBody(request: http.IncomingMessage): Promise<Buffer> {
-	const chunks: Buffer[] = [];
-	// A request without an encoding set gives Buffers.
-	for await (const chunk of request) chunks.push(chunk as Buffer);
-	return Buffer.concat(chunks);
-}
-
-/** Waits until `response` takes more; rejects when Claude Code is gone. */
-async function waitForDrain(response: http.ServerResponse): Promise<void> {
-	const settled = new AbortController();
-	const { signal } = settled;
-	try {
-		await Promise.race([
-			once(response, "drain", { signal }),
-			once(response, "close", { signal }).then(() => {
-				throw new Error("Claude Code disconnected from the turn relay");
-			}),
-		]);
-	} finally {
-		settled.abort();
-	}
-}
-
 /** One Claude Code process's relay, for all its turns, one at a time. */
 export class ClaudeTurnRelay {
 	readonly #upstream: URL;
@@ -310,18 +187,127 @@ export class ClaudeTurnRelay {
 	}
 }
 
-/** The text of each server-sent event's `data` in a stream, and whatever has not ended yet. */
-function splitSseFrames(text: string): { readonly frames: string[]; readonly rest: string } {
-	const parts = text.split(/\r?\n\r?\n/u);
-	const rest = parts.pop() ?? "";
-	const frames = parts.map((frame) =>
-		frame
-			.split(/\r?\n/u)
-			.filter((line) => line.startsWith("data:"))
-			.map((line) => line.slice(5).trimStart())
-			.join("\n"),
+/** `address` as an upstream: HTTPS, or HTTP on this machine for tests. Throws for any other. */
+function checkedUpstream(address: string): URL {
+	const url = new URL(address);
+	const loopback = ["127.0.0.1", "[::1]", "localhost"].includes(url.hostname);
+	const secure = url.protocol === "https:" || (url.protocol === "http:" && loopback);
+	if (!secure || url.username || url.password || url.search || url.hash) {
+		throw new Error("Claude Code upstream must be HTTPS or a loopback HTTP fixture");
+	}
+	return url;
+}
+
+/** Headers of one connection, not of the request: Node makes the upstream's own. */
+const STRIPPED_REQUEST_HEADERS = new Set([
+	"host",
+	"connection",
+	"content-length",
+	"transfer-encoding",
+	"proxy-authorization",
+	"proxy-connection",
+	"accept-encoding",
+]);
+
+const STRIPPED_RESPONSE_HEADERS = new Set(["connection", "transfer-encoding", "server", "date"]);
+
+function keptHeaders(headers: http.IncomingHttpHeaders, stripped: ReadonlySet<string>): http.OutgoingHttpHeaders {
+	return Object.fromEntries(
+		Object.entries(headers).filter(([name, value]) => value !== undefined && !stripped.has(name)),
 	);
-	return { frames, rest };
+}
+
+/** The `anthropic-beta` header `existing` with `added`, each once. */
+function mergedBetas(existing: string | string[] | undefined, added: readonly string[]): string {
+	const own = [existing ?? []].flat().flatMap((value) => value.split(","));
+	return [...new Set([...own.map((value) => value.trim()).filter(Boolean), ...added])].join(",");
+}
+
+async function readRequestBody(request: http.IncomingMessage): Promise<Buffer> {
+	const chunks: Buffer[] = [];
+	// A request without an encoding set gives Buffers.
+	for await (const chunk of request) chunks.push(chunk as Buffer);
+	return Buffer.concat(chunks);
+}
+
+/** The most kept of an error answer's body. */
+const ERROR_BODY_BYTES = 65_536;
+
+/** Waits until `response` takes more; rejects when Claude Code is gone. */
+async function waitForDrain(response: http.ServerResponse): Promise<void> {
+	const settled = new AbortController();
+	const { signal } = settled;
+	try {
+		await Promise.race([
+			once(response, "drain", { signal }),
+			once(response, "close", { signal }).then(() => {
+				throw new Error("Claude Code disconnected from the turn relay");
+			}),
+		]);
+	} finally {
+		settled.abort();
+	}
+}
+
+/**
+ * A relay failure in words, with what Node keeps outside `message`: a connection error's reason is its `code`, and an
+ * attempt at every address of a host fails with an `AggregateError` without a message.
+ */
+export function describeRelayFailure(error: unknown): string {
+	if (!(error instanceof Error)) return "UnknownError";
+	let text = error.message ? `${error.name}: ${error.message}` : error.name;
+	if ("code" in error && typeof error.code === "string" && !text.includes(error.code)) text += ` (${error.code})`;
+	if (error instanceof AggregateError && error.errors.length > 0) {
+		text += ` [${error.errors.map(describeRelayFailure).join("; ")}]`;
+	}
+	return text;
+}
+
+/** What a turn does with its one request. */
+type RelayTurnOptions = {
+	readonly onEvent?: (event: AnthropicStreamEvent) => void;
+	/** Claude Code's request `body` as it is to go out, with the betas it needs then. */
+	readonly rewrite?: (body: Buffer) => { readonly body: Buffer; readonly betas: readonly string[] };
+};
+
+/** One turn's request through the relay: what became of it so far. */
+export class RelayTurn {
+	readonly options: RelayTurnOptions;
+	readonly capture: AnthropicCapture;
+	/** Its one request came. */
+	used = false;
+	/** How many more came, and were refused. */
+	denied = 0;
+	/** No request is taken any more. */
+	finished = false;
+	/** Anthropic's HTTP status. */
+	status: number | undefined;
+	requestId: string | undefined;
+	/** Why the relay itself failed. */
+	failure: string | undefined;
+	/** The connection to Anthropic failed before any status. */
+	upstreamFailed = false;
+	/** The start of an answer that is no success. */
+	errorBody: Buffer = Buffer.alloc(0);
+
+	/** A turn no request came for yet. */
+	constructor(options: RelayTurnOptions) {
+		this.options = options;
+		this.capture = new AnthropicCapture(options.onEvent);
+	}
+
+	/** What Anthropic said went wrong; empty when it said nothing. */
+	errorText(): string {
+		if (this.capture.error !== undefined) return this.capture.error.text;
+		const text = this.errorBody.toString("utf8");
+		try {
+			// Anthropic's error body, or a proxy's page: the message is checked.
+			const payload = JSON.parse(text) as { error?: { message?: unknown } } | null;
+			return typeof payload?.error?.message === "string" ? payload.error.message : text;
+		} catch {
+			return text;
+		}
+	}
 }
 
 /** Reads Anthropic's event stream into a message, handing each event on as it comes. */
@@ -416,4 +402,18 @@ class AnthropicCapture {
 		block.input = raw.trim() ? (JSON.parse(raw) as Record<string, unknown>) : {};
 		this.#partialInputs.delete(index);
 	}
+}
+
+/** The text of each server-sent event's `data` in a stream, and whatever has not ended yet. */
+function splitSseFrames(text: string): { readonly frames: string[]; readonly rest: string } {
+	const parts = text.split(/\r?\n\r?\n/u);
+	const rest = parts.pop() ?? "";
+	const frames = parts.map((frame) =>
+		frame
+			.split(/\r?\n/u)
+			.filter((line) => line.startsWith("data:"))
+			.map((line) => line.slice(5).trimStart())
+			.join("\n"),
+	);
+	return { frames, rest };
 }
