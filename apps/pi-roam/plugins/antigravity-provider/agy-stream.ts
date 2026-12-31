@@ -18,9 +18,8 @@ import {
 } from "@earendil-works/pi-roam/v1/worker";
 import { redactedErrorText } from "../../shared/secret-redaction.ts";
 import type { AcpPromptResult } from "./acp-client.ts";
-import type { AgyConversation } from "./agy-conversation.ts";
 import { BRIDGE_SERVER } from "./agy-home.ts";
-import type { AgyModelRequest } from "./agy-session.ts";
+import type { AgyConversation, AgyModelRequest } from "./agy-session.ts";
 import type { AgySessions } from "./agy-sessions.ts";
 import { type AnswerEnd, AnswerWriter, answerEndOf } from "./answer-writer.ts";
 import { ANTIGRAVITY_API_ID, ANTIGRAVITY_PROVIDER_ID, ANTIGRAVITY_PROVIDER_NAME } from "./own.ts";

@@ -11,7 +11,7 @@ The transport was rewritten to Pi Roam's style from that commit: flat files besi
 | JSON-RPC and frame guard | `json-rpc.ts` |
 | ACP client and events | `acp-client.ts`, `acp-updates.ts` |
 | Tool bridge | `tool-bridge.ts` |
-| Bridged and text streams | `agy-conversation.ts`, `agy-session.ts`, `agy-sessions.ts`, `agy-stream.ts`, `answer-writer.ts` |
+| Bridged and text streams | `agy-session.ts`, `agy-sessions.ts`, `agy-stream.ts`, `answer-writer.ts` |
 | Adapter | `agy-permissions.ts`, and the policies in `agy-stream.ts` |
 | Prompt text, usage estimate, redaction | `prompt-text.ts`, `turn-usage.ts`, `secret-redaction.ts` |
 

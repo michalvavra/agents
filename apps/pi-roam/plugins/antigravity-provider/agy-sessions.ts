@@ -2,8 +2,7 @@
 // it, so an apply or the worker's end leaves no process, server or folder behind.
 
 import type { Tool } from "@earendil-works/pi-roam/v1/worker";
-import { AgyConversation } from "./agy-conversation.ts";
-import { type AgyModelRequest, AgySession } from "./agy-session.ts";
+import { AgyConversation, type AgyModelRequest, AgySession } from "./agy-session.ts";
 import { TRANSPORT_CLOSED } from "./own.ts";
 import { ToolBridge } from "./tool-bridge.ts";
 
