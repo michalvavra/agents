@@ -18,8 +18,9 @@ export async function connectionId(): Promise<string> {
 
 /** Adds an account past the page, as another person's page would. */
 export async function addAccount(thing: string, email: string, clientId: string, tenant: string): Promise<void> {
+	const account = { email, clientId, tenant, redirectUri: "" };
 	await caseServer().host.root(async (ctx) => {
-		await (await ctx.get(AccountStore, {})).add({ thing: idOfCase(thing), app: { email, clientId, tenant } }, ctx);
+		await (await ctx.get(AccountStore, {})).add({ thing: idOfCase(thing), account }, ctx);
 	}, context);
 }
 

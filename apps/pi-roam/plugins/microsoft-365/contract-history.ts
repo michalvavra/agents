@@ -1,4 +1,4 @@
-// The kind as versions 1 to 3 declared it, kept so what was made under them goes on under the next one, with the
+// The kind as versions 1 to 4 declared it, kept so what was made under them goes on under the next one, with the
 // schemas of those versions that still hold (`contract.ts` gives them to everyone). Never changed: a schema that has to
 // change is declared anew in `contract.ts`, which evolves the last version here.
 
@@ -12,6 +12,7 @@ import {
 	lit,
 	map,
 	method,
+	nul,
 	obj,
 	opt,
 	participant,
@@ -32,9 +33,8 @@ const Email = str({ min: 3, max: 320 });
 export const Account = obj({ email: str(), signedIn: bool() });
 export type Account = Static<typeof Account>;
 
-/** The accounts, and the config file's problem in words (`""`: none). */
-export const Accounts = obj({ accounts: arr(Account), configPath: str(), problem: str() });
-export type Accounts = Static<typeof Accounts>;
+/** The accounts, and the config file's problem in words (`""`: none): what versions 1 to 3 answered. */
+const AccountsV1 = obj({ accounts: arr(Account), configPath: str(), problem: str() });
 
 const Query = map(str());
 /** The account a call runs as; left out, the only one signed in. */
@@ -231,7 +231,7 @@ const Microsoft365KindV1 = microsoft365Plugin.thing("connection", {
 	methods: {
 		read: method(GraphRead, GraphAnswer),
 		write: method(GraphWrite, GraphAnswer),
-		listAccounts: method(obj({}), Accounts),
+		listAccounts: method(obj({}), AccountsV1),
 		listUnreadMail: method(obj({ page: int({ min: 0, max: 100 }), account: AccountChoice }), MailAnswer),
 		listEvents: method(obj({ from: str({ max: 40 }), to: str({ max: 40 }), account: AccountChoice }), EventsAnswer),
 		startSignIn: method(obj({ email: Email }), obj({ url: str() })),
@@ -307,3 +307,38 @@ export type FoundMail = Static<typeof FoundMail>;
 
 /** Version 3: a search gives the mails' texts, so what is new takes one call. */
 export const Microsoft365KindV3 = Microsoft365KindV2.evolve((e) => e.method("searchMail", MailSearch, FoundMail));
+
+/** An account as a list of them gives it. */
+export const Accounts = obj({ accounts: arr(Account) });
+export type Accounts = Static<typeof Accounts>;
+
+const AccountEmail = str({ min: 1, max: 320 });
+const ClientIdText = str({ max: 100 });
+/** A directory's id or domain, or one of Microsoft's own words; `""`: "common". Checked by `account-fields.ts`. */
+const TenantText = str({ max: 253 });
+
+/** What version 4 showed of each account in Settings, and every later one shows. */
+export const ConfiguredAccountFields = { email: str(), clientId: str(), tenant: str(), signedIn: bool() };
+
+/** What version 4 took of an account to add, and every later one takes. */
+export const NewAccountFields = { email: AccountEmail, clientId: ClientIdText, tenant: TenantText };
+
+/** What version 4 took of a change of the account `email`, and every later one takes. */
+export const AccountChangeFields = { email: AccountEmail, clientId: opt(ClientIdText), tenant: opt(TenantText) };
+
+/**
+ * Version 4: its accounts are its own, set by who may sign them in (`manage`, people only), and live for who may see
+ * them; no config file any more.
+ */
+export const Microsoft365KindV4 = Microsoft365KindV3.evolve((e) =>
+	e
+		.addState("accounts", arr(obj(ConfiguredAccountFields)))
+		.result("listAccounts", Accounts)
+		.addMethod("addAccount", obj(NewAccountFields), nul())
+		.addMethod("editAccount", obj(AccountChangeFields), nul())
+		.addMethod("removeAccount", obj({ email: AccountEmail }), nul())
+		.changeTick("view", { gives: ["accounts", "listAccounts", "listUnreadMail", "listEvents"] })
+		.changeTick("manage", {
+			gives: ["view", "addAccount", "editAccount", "removeAccount", "startSignIn", "signOut"],
+		}),
+);

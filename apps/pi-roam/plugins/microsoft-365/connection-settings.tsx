@@ -91,7 +91,13 @@ export function ConnectionSettings({ held, readOnly }: SettingsProps) {
 }
 
 function isSameSignedOut(now: ConfiguredAccount, then: ConfiguredAccount): boolean {
-	return !now.signedIn && now.email === then.email && now.clientId === then.clientId && now.tenant === then.tenant;
+	return (
+		!now.signedIn &&
+		now.email === then.email &&
+		now.clientId === then.clientId &&
+		now.tenant === then.tenant &&
+		now.redirectUri === then.redirectUri
+	);
 }
 
 type AccountRowProps = {

@@ -84,8 +84,8 @@ beforeEach(async () => {
 		return idOf(Microsoft365Kind, row!)!;
 	}, context);
 	await t.host.root(async (ctx) => {
-		const app = { email: EMAIL, clientId: "client", tenant: "tenant" };
-		await (await ctx.get(AccountStore, {})).add({ thing: connection, app }, ctx);
+		const account = { email: EMAIL, clientId: "client", tenant: "tenant", redirectUri: "" };
+		await (await ctx.get(AccountStore, {})).add({ thing: connection, account }, ctx);
 	}, context);
 	await secretSignInStore(t.host, connection).keep({
 		email: EMAIL,

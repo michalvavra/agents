@@ -22,6 +22,19 @@ describe("createSignInFlow", () => {
 		await assert.rejects(fetch(REDIRECT), "nothing listens any more");
 	});
 
+	it("uses the account's own redirect URI at Microsoft's page, for the listener and for the tokens", async (t) => {
+		const { signIns, sent } = microsoftStandIn(t, null, newTokenAnswer);
+		const redirectUri = "http://127.0.0.1:53998/Auth/back";
+		const page = new URL(await signIns.startSignIn({ ...ANN, redirectUri }));
+		assert.equal(page.searchParams.get("redirect_uri"), redirectUri);
+		await assert.rejects(fetch(REDIRECT), "nothing listens at another address");
+		assert.equal((await fetch(`${redirectUri}?code=mine&state=${page.searchParams.get("state")}`)).status, 200);
+		assert.deepEqual(
+			sent.map(({ init }) => new URLSearchParams(String(init.body)).get("redirect_uri")),
+			[redirectUri],
+		);
+	});
+
 	it("frees its port once closed, and starts nothing after", async (t) => {
 		const first = microsoftStandIn(t, null, newTokenAnswer);
 		await first.signIns.startSignIn(ANN);

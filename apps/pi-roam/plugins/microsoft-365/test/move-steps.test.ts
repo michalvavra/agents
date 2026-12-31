@@ -5,15 +5,15 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Ctx, PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
 import { ids } from "@earendil-works/pi-roam/v1/testing";
-import { type AccountApp, AccountStore } from "../account-store.ts";
+import { type AccountSetup, AccountStore } from "../account-store.ts";
 import { createConnectionAccounts } from "../connection-accounts.ts";
 import { Microsoft365Kind } from "../contract.ts";
 import { moveKeptSignIns } from "../sign-in-move.ts";
 
 const CONNECTION = ids.thing("m1", Microsoft365Kind);
 
-function appOf(name: string): AccountApp {
-	return { email: `${name}@example.com`, clientId: "client", tenant: "common" };
+function accountOf(name: string): AccountSetup {
+	return { email: `${name}@example.com`, clientId: "client", tenant: "common", redirectUri: "" };
 }
 
 /** A call's context whose account store is `store` and whose Secrets are `secrets`. */
@@ -28,14 +28,14 @@ describe("moveKeptSignIns", () => {
 		const names = ["ann", "bob", "eva"];
 		const adopted: unknown[] = [];
 		const store = {
-			unadopted: async () => names.map((name) => ({ thing: CONNECTION, email: appOf(name).email, token: name })),
+			unadopted: async () => names.map((name) => ({ thing: CONNECTION, email: accountOf(name).email, token: name })),
 			adopt: async (args: object) => void adopted.push(args),
 		};
 		const failure = new Error("the vault failed");
 		const secrets = {
 			get: async ({ token }: { readonly token: string }) => {
 				if (token === "bob") throw failure;
-				return new TextEncoder().encode(JSON.stringify(appOf(token)));
+				return new TextEncoder().encode(JSON.stringify(accountOf(token)));
 			},
 		};
 		await assert.rejects(moveKeptSignIns(standInContext(store, secrets)), (error: unknown) => {
@@ -45,7 +45,7 @@ describe("moveKeptSignIns", () => {
 		});
 		assert.deepEqual(
 			adopted,
-			["ann", "eva"].map((name) => ({ thing: CONNECTION, app: appOf(name), token: name })),
+			["ann", "eva"].map((name) => ({ thing: CONNECTION, account: accountOf(name), token: name })),
 		);
 	});
 });
@@ -56,7 +56,7 @@ describe("createConnectionAccounts", () => {
 		let reads = 0;
 		const page = async () => {
 			reads++;
-			return { items: [appOf("ann")] };
+			return { items: [accountOf("ann")] };
 		};
 		const ctx = standInContext({ accounts: { ofThing: { page } }, signIns: { ofThing: { page } } });
 		const host = { root: (work: (given: typeof ctx) => unknown) => work(ctx) };

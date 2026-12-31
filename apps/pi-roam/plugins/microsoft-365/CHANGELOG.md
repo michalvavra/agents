@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.0]
+
+- Each account can have its own redirect URI, for an app registration that has another one than
+  `http://localhost:53134/callback`. Accounts there already keep that default.
+- It has to be `http` on `localhost` or `127.0.0.1` with a port from 1024 to 65535. Changing it leaves the account signed
+  in, and ends its sign-in still waiting for the browser.
+- An update stores the accounts anew: version 0.4 can't read them afterwards.
+
 ## [0.4.2]
 
 - Says "Plugin" at the end of its row in the sidebar too.

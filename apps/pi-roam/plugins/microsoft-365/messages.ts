@@ -32,6 +32,8 @@ export const messages = microsoft365Plugin.messages({
 		clientId: "Application (client) ID",
 		tenant: "Directory (tenant)",
 		tenantHint: "An ID, a domain, or common, organizations or consumers. Empty means common.",
+		redirectUri: "Redirect URI",
+		redirectUriHint: "Where the browser comes back to on the machine Pi runs on. Empty means the default.",
 		add: "Add",
 		save: "Save",
 		saveSignsOut: "Save and sign out",
@@ -45,6 +47,8 @@ export const messages = microsoft365Plugin.messages({
 		remove: "Remove",
 		badClientId: "Copy the application (client) ID as it is: 32 letters and digits in five groups.",
 		badTenant: "Enter a directory ID, a domain like example.com, or common, organizations or consumers.",
+		badRedirectUri:
+			"Enter http://localhost or http://127.0.0.1 with a port from 1024 to 65535 and any path, like http://localhost:8400/callback. Nothing after ? or #.",
 		accountExists: (email: string) => `${email} is here already.`,
 		accountGone: (email: string) => `${email} is not one of the accounts any more.`,
 		tooManyAccounts: (most: number) => `A connection has ${formatNumber(most)} accounts at most.`,

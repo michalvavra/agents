@@ -1,7 +1,7 @@
 // A stand-in for Microsoft: one account, its sign-in in memory, and every request kept and answered by the case.
 
 import type { TestContext } from "node:test";
-import type { AccountApp } from "../account-store.ts";
+import type { AccountSetup } from "../account-store.ts";
 import type { AccountList } from "../connection-accounts.ts";
 import { createGraphClient } from "../graph-client.ts";
 import { createSignInFlow, type FetchFunction } from "../sign-in-flow.ts";
@@ -9,8 +9,8 @@ import { annSignIn, memorySignIns } from "./memory-sign-ins.ts";
 
 export const EMAIL = "ann@example.com";
 export const REDIRECT = "http://localhost:53999/callback";
-/** The account, and the app it signs in through. */
-export const ANN: AccountApp = { email: EMAIL, clientId: "client", tenant: "tenant" };
+/** The account, and the app it signs in through; its own address, so a Pi running here may have the default one. */
+export const ANN: AccountSetup = { email: EMAIL, clientId: "client", tenant: "tenant", redirectUri: REDIRECT };
 /** A sign-in's end far enough away that nothing renews it. */
 export const LATER = Date.now() + 3_600_000;
 
@@ -35,7 +35,7 @@ export function microsoftStandIn(
 			accounts: [{ email: EMAIL, signedIn: (await store.read(EMAIL)) !== undefined }],
 		}),
 	};
-	const signIns = createSignInFlow(store, fetch, REDIRECT);
+	const signIns = createSignInFlow(store, fetch);
 	t.after(() => signIns.close());
 	return { store, accounts, signIns, sent, graph: createGraphClient(accounts, signIns, fetch) };
 }

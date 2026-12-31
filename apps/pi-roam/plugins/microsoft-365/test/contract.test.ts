@@ -6,7 +6,7 @@ import { describe, it } from "node:test";
 import { Microsoft365Kind, SendApproval, WriteApproval } from "../contract.ts";
 
 describe("Microsoft365Kind", () => {
-	it("is version 4, over versions 1 to 3 as they were", () => {
+	it("is version 5, over versions 1 to 4 as they were", () => {
 		assert.deepEqual(
 			Microsoft365Kind.info.versions
 
@@ -16,6 +16,7 @@ describe("Microsoft365Kind", () => {
 				["michalvavra.microsoft-365.connection", 2, "b4589b5da26b1df2"],
 				["michalvavra.microsoft-365.connection", 3, "c136c29890b23a35"],
 				["michalvavra.microsoft-365.connection", 4, "89b13d4b35791b1e"],
+				["michalvavra.microsoft-365.connection", 5, "3b1ab938118500b9"],
 			],
 		);
 	});

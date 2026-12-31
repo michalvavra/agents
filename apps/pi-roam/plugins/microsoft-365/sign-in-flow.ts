@@ -1,13 +1,13 @@
 // Signing in at Microsoft (OAuth 2.0 authorization code with PKCE) and refreshing a sign-in. The browser comes back to
-// a listener on this machine, at the redirect address registered for the app. That listener holds a port, so whoever
+// a listener on this machine, at the redirect URI registered for the account's app. That listener holds a port, so whoever
 // makes a flow closes it (`connection-server.ts`). Microsoft is asked for tokens with the code a browser brought back,
 // or with the refresh token kept; its refusal is told by its code alone.
 
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer, type RequestListener, type Server } from "node:http";
 import { reportError } from "@earendil-works/pi-roam/v1";
-import type { AccountApp } from "./account-store.ts";
-import { SIGN_IN_REDIRECT_URI, SIGN_IN_SCOPES } from "./own.ts";
+import type { AccountSetup } from "./account-store.ts";
+import { REDIRECT_URI_DEFAULT, SIGN_IN_SCOPES } from "./own.ts";
 import type { MicrosoftSignIn, SignInStore } from "./sign-in-store.ts";
 
 const SIGN_IN_TIMEOUT_MS = 10 * 60_000;
@@ -23,20 +23,16 @@ export type SignInFlow = {
 	/** `email`'s access token, always refreshed first. */
 	renewedToken(email: string): Promise<string>;
 	/** Starts `account`'s sign-in, ending one still waiting; answers the page at Microsoft to open. */
-	startSignIn(account: AccountApp): Promise<string>;
-	/** Ends `email`'s sign-in if it is the one waiting: its account went or signs in through another app. */
+	startSignIn(account: AccountSetup): Promise<string>;
+	/** Ends `email`'s sign-in if it is the one waiting: its account went or was changed. */
 	cancelSignIn(email: string): Promise<void>;
 	/** Ends a sign-in still waiting and starts none any more; tokens are still given, for calls that are ending. */
 	close(): Promise<void>;
 };
 
-/** Signs accounts in and keeps them in `store`; `fetch` and `redirectUri` are a test's own. */
-export function createSignInFlow(
-	store: SignInStore,
-	fetch: FetchFunction = globalThis.fetch,
-	redirectUri = SIGN_IN_REDIRECT_URI,
-): SignInFlow {
-	/** The listener waiting for a browser: one at a time, since they share the address. */
+/** Signs accounts in and keeps them in `store`; `fetch` is a test's own. */
+export function createSignInFlow(store: SignInStore, fetch: FetchFunction = globalThis.fetch): SignInFlow {
+	/** The listener waiting for a browser: one at a time, since accounts may share an address. */
 	let waiting: { readonly email: string; readonly server: Server } | undefined;
 	/** Aborted once the flow closed: no listener opens, and a code being exchanged signs nobody in. */
 	const closing = new AbortController();
@@ -86,7 +82,7 @@ export function createSignInFlow(
 	};
 
 	/** Keeps the sign-in that `code`, brought back by the browser, stands for. */
-	const finishSignIn = async (account: AccountApp, code: string, verifier: string) => {
+	const finishSignIn = async (account: AccountSetup, redirectUri: string, code: string, verifier: string) => {
 		const { email, clientId, tenant } = account;
 		const tokens = await requestMicrosoftTokens(
 			fetch,
@@ -114,6 +110,7 @@ export function createSignInFlow(
 		renewedToken: async (email) => renewedTokenOf(await signInOf(email)),
 
 		async startSignIn(account) {
+			const redirectUri = account.redirectUri || REDIRECT_URI_DEFAULT;
 			const redirect = new URL(redirectUri);
 			await replaceWaiting(undefined);
 			const verifier = randomBytes(32).toString("base64url");
@@ -122,7 +119,7 @@ export function createSignInFlow(
 				browserReturn(redirect, state, (code) => {
 					// Its one answer is here: nothing else is taken.
 					server.close();
-					return code === null ? undefined : finishSignIn(account, code, verifier);
+					return code === null ? undefined : finishSignIn(account, redirectUri, code, verifier);
 				}),
 			);
 			await openListener(server, redirect);
@@ -243,7 +240,7 @@ function browserReturn(
 }
 
 /** The page at Microsoft where a person signs `account` in. */
-function authorizePage(account: AccountApp, redirectUri: string, state: string, verifier: string): string {
+function authorizePage(account: AccountSetup, redirectUri: string, state: string, verifier: string): string {
 	const url = microsoftOAuthUrl(account.tenant, "authorize");
 	url.search = new URLSearchParams({
 		client_id: account.clientId,

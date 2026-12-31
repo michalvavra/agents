@@ -58,7 +58,7 @@ function oldSignIn(name: string): SignIn {
 }
 
 function movedAccount(name: string): ConfiguredAccount {
-	return { email: `${name}@example.com`, clientId: APP, tenant: "example.com", signedIn: true };
+	return { email: `${name}@example.com`, clientId: APP, tenant: "example.com", redirectUri: "", signedIn: true };
 }
 
 /** Starts `plugin` on the data the server before left, if any; the connection. */
@@ -150,10 +150,16 @@ describe("the update from version 0.3.3", () => {
 		const connection = await startOn(ROOT);
 		assert.deepEqual(await accountsAfterMove(connection), [movedAccount("bob"), movedAccount("leo")]);
 		await managing(connection, (manage, ctx) =>
-			manage.addAccount({ email: "ann@example.com", clientId: APP, tenant: "" }, ctx),
+			manage.addAccount({ email: "ann@example.com", clientId: APP, tenant: "", redirectUri: "" }, ctx),
 		);
 		const [ann] = await accountsAfterMove(connection);
-		assert.deepEqual(ann, { email: "ann@example.com", clientId: APP, tenant: "common", signedIn: false });
+		assert.deepEqual(ann, {
+			email: "ann@example.com",
+			clientId: APP,
+			tenant: "common",
+			redirectUri: "",
+			signedIn: false,
+		});
 	});
 
 	it("removes a secret that a stop left without its account", async () => {

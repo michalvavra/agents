@@ -19,7 +19,7 @@ import {
 	pluginFacet,
 } from "@earendil-works/pi-roam/v1/testing";
 import { type Microsoft365Id, Microsoft365Kind } from "../contract.ts";
-import { SIGN_IN_REDIRECT_URI as REDIRECT } from "../own.ts";
+import { REDIRECT_URI_DEFAULT } from "../own.ts";
 import server from "../server.ts";
 
 const PLUGIN = { name: "michalvavra.microsoft-365", root: fileURLToPath(new URL("../", import.meta.url)), server };
@@ -40,7 +40,9 @@ async function startPi() {
 	admin = await pi.person("Ann");
 	connection = await pi.thingIn(pi.pi, "Microsoft 365");
 	await pi.role(pi.pi, connection, { kind: "person", person: admin.person }, "admin");
-	await managing((manage, ctx) => manage.addAccount({ email: EMAIL, clientId: CLIENT_ID, tenant: "" }, ctx));
+	await managing((manage, ctx) =>
+		manage.addAccount({ email: EMAIL, clientId: CLIENT_ID, tenant: "", redirectUri: "" }, ctx),
+	);
 }
 
 beforeEach(startPi);
@@ -60,9 +62,9 @@ async function startSignIn(): Promise<string> {
 	return (await managing((manage, ctx) => manage.startSignIn({ email: EMAIL }, ctx))).url;
 }
 
-/** Whether a sign-in's listener has the port: it refuses a return that isn't its own. */
-function isListening(): Promise<boolean> {
-	return fetch(REDIRECT).then(
+/** Whether a sign-in's listener waits at `redirectUri`: it refuses a return that isn't its own. */
+function isListening(redirectUri = REDIRECT_URI_DEFAULT): Promise<boolean> {
+	return fetch(redirectUri).then(
 		({ status }) => status === 400,
 		() => false,
 	);
@@ -88,7 +90,7 @@ describe("a sign-in still waiting", () => {
 		assert.equal(await isListening(), true);
 	});
 
-	it("ends when its account is removed, or signs in through another app", async () => {
+	it("ends when its account is removed, signs in through another app or comes back elsewhere", async () => {
 		await startSignIn();
 		assert.equal(await isListening(), true);
 		const tenant = "example.com";
@@ -96,7 +98,12 @@ describe("a sign-in still waiting", () => {
 		assert.equal(await isListening(), false);
 		assert.match(await startSignIn(), /^https:\/\/login\.microsoftonline\.com\/example\.com\//);
 		assert.equal(await isListening(), true);
-		await managing((manage, ctx) => manage.removeAccount({ email: EMAIL }, ctx));
+		const redirectUri = "http://127.0.0.1:53997/back";
+		await managing((manage, ctx) => manage.editAccount({ email: EMAIL, redirectUri }, ctx));
 		assert.equal(await isListening(), false);
+		await startSignIn();
+		assert.equal(await isListening(redirectUri), true);
+		await managing((manage, ctx) => manage.removeAccount({ email: EMAIL }, ctx));
+		assert.equal(await isListening(redirectUri), false);
 	});
 });

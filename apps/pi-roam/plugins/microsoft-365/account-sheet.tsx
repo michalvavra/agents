@@ -1,4 +1,4 @@
-// The sheet that adds an account or changes the app one signs in through. What is wrong is said at its field, before
+// The sheet that adds an account or changes how one signs in: its app, and the address the browser comes back to. What is wrong is said at its field, before
 // anything is sent; the server checks again. An account's email is what it is: another one is another account.
 
 import { Button, Field, Form, Input, Notice, Stack, Text } from "@earendil-works/elanor-react";
@@ -13,12 +13,12 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { SettingsDetailSheet } from "@earendil-works/pi-roam/v1/web/things";
 import { useState } from "react";
-import { parseClientId, parseTenant, TENANT_DEFAULT } from "./account-fields.ts";
+import { parseClientId, parseRedirectUri, parseTenant, TENANT_DEFAULT } from "./account-fields.ts";
 import type { ManagedConnection } from "./connection-settings.tsx";
 import type { ConfiguredAccount } from "./contract.ts";
 import { isEmailAddress } from "./email-address.ts";
 import { messages } from "./messages.ts";
-import { SIGN_IN_REDIRECT_URI } from "./own.ts";
+import { REDIRECT_URI_DEFAULT } from "./own.ts";
 
 type AccountSheetProps = {
 	/** The account to change as it is now; `undefined`: a new one. */
@@ -27,8 +27,14 @@ type AccountSheetProps = {
 	readonly onClose: () => void;
 };
 
-type FieldName = "email" | "clientId" | "tenant";
+type FieldName = "email" | "clientId" | "tenant" | "redirectUri";
 type FieldProblems = Partial<Record<FieldName, string>>;
+
+/** What an empty field stands for, shown in it. */
+const PLACEHOLDERS: Partial<Record<FieldName, string>> = {
+	tenant: TENANT_DEFAULT,
+	redirectUri: REDIRECT_URI_DEFAULT,
+};
 
 /** The form, in Pi's sheet: beside the page on a wide viewport, over it on a phone. */
 export function AccountSheet({ account, manage, onClose }: AccountSheetProps) {
@@ -39,17 +45,21 @@ export function AccountSheet({ account, manage, onClose }: AccountSheetProps) {
 		email: "",
 		clientId: account?.clientId ?? "",
 		tenant: account?.tenant ?? "",
+		redirectUri: account?.redirectUri ?? "",
 	});
 	const [problems, setProblems] = useState<FieldProblems>({});
 	const clientId = parseClientId(typed.clientId);
 	const tenant = parseTenant(typed.tenant);
+	const redirectUri = parseRedirectUri(typed.redirectUri);
 	// Another spelling of what is saved is no change; the server takes it so too.
-	const isChanged = (name: "clientId" | "tenant", parsed: string | undefined) =>
+	const isChanged = (name: Exclude<FieldName, "email">, parsed: string | undefined) =>
 		account === undefined || (typed[name].trim() !== account[name] && parsed !== account[name]);
 	const clientIdChanged = isChanged("clientId", clientId);
 	const tenantChanged = isChanged("tenant", tenant);
-	const unchanged = !clientIdChanged && !tenantChanged;
-	const signsOut = account?.signedIn === true && !unchanged;
+	const redirectUriChanged = isChanged("redirectUri", redirectUri);
+	const appChanged = clientIdChanged || tenantChanged;
+	const unchanged = !appChanged && !redirectUriChanged;
+	const signsOut = account?.signedIn === true && appChanged;
 	const save = async () => {
 		if (unchanged || saving.pending) return;
 		const email = typed.email.trim();
@@ -57,17 +67,19 @@ export function AccountSheet({ account, manage, onClose }: AccountSheetProps) {
 			...(account !== undefined || isEmailAddress(email) ? {} : { email: t("badAddress", email) }),
 			...(clientIdChanged && clientId === undefined ? { clientId: t("badClientId") } : {}),
 			...(tenantChanged && tenant === undefined ? { tenant: t("badTenant") } : {}),
+			...(redirectUriChanged && redirectUri === undefined ? { redirectUri: t("badRedirectUri") } : {}),
 		};
 		setProblems(found);
 		if (Object.keys(found).length > 0) return;
 		const result = await saving.run((ctx) =>
 			account === undefined
-				? manage.addAccount({ email, clientId: typed.clientId, tenant: typed.tenant }, ctx)
+				? manage.addAccount({ ...typed, email }, ctx)
 				: manage.editAccount(
 						{
 							email: account.email,
 							...(clientIdChanged ? { clientId: typed.clientId } : {}),
 							...(tenantChanged ? { tenant: typed.tenant } : {}),
+							...(redirectUriChanged ? { redirectUri: typed.redirectUri } : {}),
 						},
 						ctx,
 					),
@@ -85,7 +97,7 @@ export function AccountSheet({ account, manage, onClose }: AccountSheetProps) {
 					setTyped((now) => ({ ...now, [name]: value }));
 					setProblems((now) => ({ ...now, [name]: undefined }));
 				}}
-				placeholder={name === "tenant" ? TENANT_DEFAULT : undefined}
+				placeholder={PLACEHOLDERS[name]}
 				readOnly={saving.pending}
 				spellCheck={false}
 				value={typed[name]}
@@ -103,7 +115,8 @@ export function AccountSheet({ account, manage, onClose }: AccountSheetProps) {
 		>
 			<Form onFormSubmit={() => void save()}>
 				<Stack align="stretch" gap="medium">
-					<Text>{t("appHelp", SIGN_IN_REDIRECT_URI)}</Text>
+					{/* One that can't be used is not one to register: its field says so. */}
+					<Text>{t("appHelp", redirectUri || REDIRECT_URI_DEFAULT)}</Text>
 					{account === undefined ? (
 						field("email", t("email"))
 					) : (
@@ -113,6 +126,7 @@ export function AccountSheet({ account, manage, onClose }: AccountSheetProps) {
 					)}
 					{field("clientId", t("clientId"))}
 					{field("tenant", t("tenant"), t("tenantHint"))}
+					{field("redirectUri", t("redirectUri"), t("redirectUriHint"))}
 					{signsOut && (
 						<Notice.Root live semantic="warning">
 							<Notice.Icon />

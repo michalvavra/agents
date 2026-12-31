@@ -1,11 +1,11 @@
 // A connection's accounts on the server: listed for calls, and added, changed and removed as people do on its Settings
 // face. What a person typed is checked here, whatever the page did; a refusal says why in the reader's language. Whoever
-// stops an account from being signed in through its old app also ends that sign-in, waiting or kept.
+// changes an account also ends its sign-in still waiting, and a kept one that belongs to an app it no longer has.
 
 import { BACKGROUND_CONTEXT, type Ctx, invalid, type PiRoamPrincipal, type ThingId } from "@earendil-works/pi-roam/v1";
 import type { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
-import { parseClientId, parseTenant } from "./account-fields.ts";
-import { type AccountApp, AccountStore } from "./account-store.ts";
+import { parseClientId, parseRedirectUri, parseTenant } from "./account-fields.ts";
+import { type AccountSetup, AccountStore } from "./account-store.ts";
 import type { AccountChange, Accounts, NewAccount } from "./contract.ts";
 import { isEmailAddress, normalizeEmailAddress } from "./email-address.ts";
 import { messages } from "./messages.ts";
@@ -23,7 +23,7 @@ export function createConnectionAccounts(
 	signIns: Pick<SignInFlow, "cancelSignIn">,
 	moved: Promise<void>,
 ) {
-	const appsNow = async (ctx: Ctx<PiRoamPrincipal>) => {
+	const accountsNow = async (ctx: Ctx<PiRoamPrincipal>) => {
 		await moved;
 		const store = await ctx.get(AccountStore, {});
 		return (await store.accounts.ofThing.page({ thing }, ACCOUNTS_READ_MAX, ctx)).items;
@@ -31,37 +31,38 @@ export function createConnectionAccounts(
 	return {
 		listAccounts: (): Promise<Accounts> =>
 			host.root(async (ctx) => {
-				const apps = await appsNow(ctx);
+				const accounts = await accountsNow(ctx);
 				const store = await ctx.get(AccountStore, {});
 				const kept = (await store.signIns.ofThing.page({ thing }, ACCOUNTS_READ_MAX, ctx)).items;
 				const signedIn = new Set(kept.map(({ email }) => email));
-				return { accounts: apps.map(({ email }) => ({ email, signedIn: signedIn.has(email) })) };
+				return { accounts: accounts.map(({ email }) => ({ email, signedIn: signedIn.has(email) })) };
 			}, BACKGROUND_CONTEXT),
 
-		/** The app `email` signs in through; throws when the connection has no such account. */
-		appOf: (email: string): Promise<AccountApp> =>
+		/** The account `email` as it was set up; throws when the connection has no such account. */
+		accountOf: (email: string): Promise<AccountSetup> =>
 			host.root(async (ctx) => {
 				const wanted = normalizeEmailAddress(email);
-				const app = (await appsNow(ctx)).find((one) => one.email === wanted);
-				if (app === undefined) throw accountGone(wanted);
-				return app;
+				const account = (await accountsNow(ctx)).find((one) => one.email === wanted);
+				if (account === undefined) throw accountGone(wanted);
+				return account;
 			}, BACKGROUND_CONTEXT),
 
-		async addAccount(account: NewAccount, ctx: Ctx<PiRoamPrincipal>): Promise<void> {
-			const email = account.email.trim();
+		async addAccount(typed: NewAccount, ctx: Ctx<PiRoamPrincipal>): Promise<void> {
+			const email = typed.email.trim();
 			if (!isEmailAddress(email)) {
 				throw invalid("args", `${email} is no email address`, { message: messages.message("badAddress", email) });
 			}
-			const app = {
+			const account = {
 				email: normalizeEmailAddress(email),
-				clientId: checkedClientId(account.clientId),
-				tenant: checkedTenant(account.tenant),
+				clientId: checkedClientId(typed.clientId),
+				tenant: checkedTenant(typed.tenant),
+				redirectUri: checkedRedirectUri(typed.redirectUri),
 			};
 			await moved;
-			const added = await (await ctx.get(AccountStore, {})).add({ thing, app }, ctx);
+			const added = await (await ctx.get(AccountStore, {})).add({ thing, account }, ctx);
 			if (added.kind === "exists") {
-				const message = messages.message("accountExists", app.email);
-				throw invalid("args", `${app.email} is an account here already`, { message });
+				const message = messages.message("accountExists", account.email);
+				throw invalid("args", `${account.email} is an account here already`, { message });
 			}
 			if (added.kind === "full") {
 				const message = messages.message("tooManyAccounts", ACCOUNTS_MAX);
@@ -74,8 +75,10 @@ export function createConnectionAccounts(
 			const email = normalizeEmailAddress(change.email);
 			const clientId = change.clientId === undefined ? undefined : checkedClientId(change.clientId);
 			const tenant = change.tenant === undefined ? undefined : checkedTenant(change.tenant);
+			const redirectUri = change.redirectUri === undefined ? undefined : checkedRedirectUri(change.redirectUri);
 			await moved;
-			const edited = await (await ctx.get(AccountStore, {})).edit({ thing, email, clientId, tenant }, ctx);
+			const store = await ctx.get(AccountStore, {});
+			const edited = await store.edit({ thing, email, clientId, tenant, redirectUri }, ctx);
 			if (edited.kind === "gone") throw accountGone(email);
 			if (!edited.changed) return;
 			await signIns.cancelSignIn(email);
@@ -102,6 +105,12 @@ function checkedTenant(text: string): string {
 	const tenant = parseTenant(text);
 	if (tenant !== undefined) return tenant;
 	throw invalid("args", "not a tenant", { message: messages.message("badTenant") });
+}
+
+function checkedRedirectUri(text: string): string {
+	const redirectUri = parseRedirectUri(text);
+	if (redirectUri !== undefined) return redirectUri;
+	throw invalid("args", "not a redirect URI on this machine", { message: messages.message("badRedirectUri") });
 }
 
 function accountGone(email: string) {

@@ -1,5 +1,5 @@
 // The move from version 0.3: accounts were in a config file, and only their sign-ins in this Pi. Each kept sign-in says
-// all its account is made of, so the account is made from it and nobody is asked to sign in again. A sign-in without an
+// all its account is made of (the redirect URI was always the default), so the account is made from it and nobody is asked to sign in again. A sign-in without an
 // account is only ever from then (`account-store.ts`), so this needs no mark of being done: it goes on where a stop left
 // it, and an account a person removed stays removed, as its sign-in went with it.
 
@@ -28,8 +28,8 @@ export async function moveKeptSignIns(ctx: Ctx<PiRoamPrincipal>): Promise<void> 
 				continue;
 			}
 			// The row's email, not the secret's: it is what the account's sign-in is found by.
-			const app = { email, clientId: signIn.clientId, tenant: signIn.tenant };
-			await store.adopt({ thing, app, token }, ctx);
+			const account = { email, clientId: signIn.clientId, tenant: signIn.tenant, redirectUri: "" };
+			await store.adopt({ thing, account, token }, ctx);
 		} catch (error) {
 			ctx.abortSignal?.throwIfAborted();
 			failures.push(error);

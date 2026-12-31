@@ -28,11 +28,11 @@ export function serveConnection(host: FacetHost<PiRoamPrincipal>, connections: C
 			return {
 				// A builder: run only for a caller who may see it.
 				accounts: () => {
-					const apps = self.liveQuery(store.accounts.ofThing, { thing }, { first: ACCOUNTS_READ_MAX });
+					const accounts = self.liveQuery(store.accounts.ofThing, { thing }, { first: ACCOUNTS_READ_MAX });
 					const signIns = self.liveQuery(store.signIns.ofThing, { thing }, { first: ACCOUNTS_READ_MAX });
-					return self.derive([apps, signIns], ([{ rows }, kept]) => {
+					return self.derive([accounts, signIns], ([{ rows }, kept]) => {
 						const signedIn = new Set(kept.rows.map(({ email }) => email));
-						return rows.map((app) => ({ ...app, signedIn: signedIn.has(app.email) }));
+						return rows.map((account) => ({ ...account, signedIn: signedIn.has(account.email) }));
 					});
 				},
 				addAccount: async (account, ctx) => {
@@ -64,7 +64,7 @@ export function serveConnection(host: FacetHost<PiRoamPrincipal>, connections: C
 				startSignIn: ({ email }) =>
 					inWords(async () => {
 						const { accounts, signIns } = parts();
-						return { url: await signIns.startSignIn(await accounts.appOf(email)) };
+						return { url: await signIns.startSignIn(await accounts.accountOf(email)) };
 					}),
 				signOut: ({ email }) =>
 					inWords(async () => {
@@ -76,6 +76,17 @@ export function serveConnection(host: FacetHost<PiRoamPrincipal>, connections: C
 		accepts: {
 			// Another plugin's page, or a worker not reloaded yet, built against version 3: there is no file to name.
 			3: { methods: { listAccounts: { result: ({ accounts }) => ({ accounts, configPath: "", problem: "" }) } } },
+			// One built against version 4 knows of no redirect URI: an account it adds takes the default one.
+			4: {
+				state: {
+					accounts: (accounts) =>
+						accounts.map(({ email, clientId, tenant, signedIn }) => ({ email, clientId, tenant, signedIn })),
+				},
+				methods: {
+					addAccount: { args: (account) => ({ ...account, redirectUri: "" }) },
+					editAccount: { args: (change) => change },
+				},
+			},
 		},
 		// Its secrets go with it by themselves.
 		deleted: async (thing, ctx) => {

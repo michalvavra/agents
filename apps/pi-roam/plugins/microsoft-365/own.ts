@@ -19,8 +19,11 @@ export const ACCOUNTS_MAX = 50;
 /** How many accounts are read at once: more than can be added, as a move from an older version adds what it finds. */
 export const ACCOUNTS_READ_MAX = 1000;
 
-/** Where Microsoft sends the browser after a sign-in: a port of the machine Pi runs on. Each app registers it. */
-export const SIGN_IN_REDIRECT_URI = "http://localhost:53134/callback";
+/**
+ * Where Microsoft sends the browser after the sign-in of an account that names no address of its own: a port of the
+ * machine Pi runs on. The account's app registers it.
+ */
+export const REDIRECT_URI_DEFAULT = "http://localhost:53134/callback";
 
 /** What an account signs in for; `offline_access` keeps it signed in beyond an hour. */
 export const SIGN_IN_SCOPES = ["offline_access", "User.Read", "Mail.ReadWrite", "Mail.Send", "Calendars.ReadWrite"];

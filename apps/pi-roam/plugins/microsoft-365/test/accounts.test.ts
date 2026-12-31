@@ -1,5 +1,5 @@
 // The accounts of a connection on a real server with Pi's own Secrets: who may change them, what a change does to the
-// sign-in, and what holders of version 3 are answered. One server for all; each case adds accounts of its own.
+// sign-in, and what holders of versions 3 and 4 are answered. One server for all; each case adds accounts of its own.
 
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
@@ -30,15 +30,16 @@ import {
 	testServer,
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
-import { type AccountApp, AccountStore } from "../account-store.ts";
+import { type AccountSetup, AccountStore } from "../account-store.ts";
 import { type ConfiguredAccount, type Microsoft365Id, Microsoft365Kind } from "../contract.ts";
-import { Microsoft365KindV3 } from "../contract-history.ts";
+import { Microsoft365KindV3, Microsoft365KindV4 } from "../contract-history.ts";
 import server from "../server.ts";
 import { secretSignInStore } from "../sign-in-store.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const APP = "11111111-2222-4333-8444-555555555555";
 const OTHER_APP = "99999999-2222-4333-8444-555555555555";
+const OWN_ADDRESS = "http://127.0.0.1:8400/Back";
 
 let t: TestServer;
 let pi: WorkspaceId;
@@ -88,14 +89,15 @@ function shown(email: string, is: (account: ConfiguredAccount | undefined) => bo
 	});
 }
 
-/** Adds `app` and signs it in; the token of its secret. */
-async function signedIn(app: AccountApp): Promise<string> {
-	await managing((manage, ctx) => manage.addAccount(app, ctx));
+/** Adds `account` and signs it in; the token of its secret. */
+async function signedIn(account: AccountSetup): Promise<string> {
+	await managing((manage, ctx) => manage.addAccount(account, ctx));
+	const { email, clientId, tenant } = account;
 	const tokens = { accessToken: "a", refreshToken: "r", expiresAt: Date.now() + 3_600_000 };
-	await secretSignInStore(t.host, connection).keep({ ...app, ...tokens, scopes: ["Mail.Read"] });
+	await secretSignInStore(t.host, connection).keep({ email, clientId, tenant, ...tokens, scopes: ["Mail.Read"] });
 	return t.host.root(async (ctx) => {
 		const { items } = await (await ctx.get(AccountStore, {})).signIns.ofThing.page({ thing: connection }, 100, ctx);
-		return items.find(({ email }) => email === app.email)!.token;
+		return items.find((row) => row.email === email)!.token;
 	}, context);
 }
 
@@ -146,23 +148,31 @@ describe("who may change the accounts", () => {
 });
 
 describe("addAccount", () => {
-	it("keeps the account signed out, its email and app in one spelling, common for no tenant", async () => {
-		const typed = { email: " Add@Example.com ", clientId: ` ${APP.toUpperCase()}`, tenant: "" };
+	it("keeps the account signed out, its email and app in one spelling, common for no tenant, its redirect URI as typed", async () => {
+		const typed = {
+			email: " Add@Example.com ",
+			clientId: ` ${APP.toUpperCase()}`,
+			tenant: "",
+			redirectUri: ` ${OWN_ADDRESS} `,
+		};
 		await managing((manage, ctx) => manage.addAccount(typed, ctx));
 		assert.deepEqual(await shown("add@example.com", (account) => account !== undefined), {
 			email: "add@example.com",
 			clientId: APP,
 			tenant: "common",
+			redirectUri: OWN_ADDRESS,
 			signedIn: false,
 		});
 	});
 
-	it("refuses what is no email, app or tenant, and an account there already", async () => {
-		const good = { email: "twice@example.com", clientId: APP, tenant: "example.com" };
+	it("refuses what is no email, app, tenant or redirect URI, and an account there already", async () => {
+		const good = { email: "twice@example.com", clientId: APP, tenant: "example.com", redirectUri: "" };
 		await managing(async (manage, ctx) => {
 			await refused(manage.addAccount({ ...good, email: "Ann <ann@example.com>" }, ctx), "invalid", "badAddress");
 			await refused(manage.addAccount({ ...good, clientId: "client" }, ctx), "invalid", "badClientId");
 			await refused(manage.addAccount({ ...good, tenant: "../common" }, ctx), "invalid", "badTenant");
+			const elsewhere = { ...good, redirectUri: "http://0.0.0.0:8400/callback" };
+			await refused(manage.addAccount(elsewhere, ctx), "invalid", "badRedirectUri");
 			await manage.addAccount(good, ctx);
 			await refused(manage.addAccount({ ...good, clientId: OTHER_APP }, ctx), "invalid", "accountExists");
 		});
@@ -173,7 +183,7 @@ describe("addAccount", () => {
 
 describe("editAccount", () => {
 	it("changes only what it names, and signs out of the app before", async () => {
-		const app = { email: "edit@example.com", clientId: APP, tenant: "common" };
+		const app = { email: "edit@example.com", clientId: APP, tenant: "common", redirectUri: OWN_ADDRESS };
 		const token = await signedIn(app);
 		assert.equal((await shown(app.email, (account) => account?.signedIn === true))?.signedIn, true);
 		await managing((manage, ctx) => manage.editAccount({ email: app.email, tenant: "example.com" }, ctx));
@@ -185,14 +195,17 @@ describe("editAccount", () => {
 		assert.deepEqual(again, { ...app, clientId: OTHER_APP, tenant: "example.com", signedIn: false });
 	});
 
-	it("leaves the sign-in when nothing changes, or what is named is refused", async () => {
-		const app = { email: "same@example.com", clientId: APP, tenant: "common" };
+	it("leaves the sign-in when its app stays, or what is named is refused", async () => {
+		const app = { email: "same@example.com", clientId: APP, tenant: "common", redirectUri: "" };
 		await signedIn(app);
 		await managing(async (manage, ctx) => {
 			await manage.editAccount({ email: app.email, clientId: APP.toUpperCase(), tenant: "" }, ctx);
 			await refused(manage.editAccount({ email: app.email, tenant: "no tenant" }, ctx), "invalid", "badTenant");
 			await refused(manage.editAccount({ email: "no@example.com", tenant: "" }, ctx), "invalid", "accountGone");
 		});
+		await managing((manage, ctx) => manage.editAccount({ email: app.email, redirectUri: OWN_ADDRESS }, ctx));
+		const changed = await shown(app.email, (account) => account?.redirectUri === OWN_ADDRESS);
+		assert.deepEqual(changed, { ...app, redirectUri: OWN_ADDRESS, signedIn: true });
 		const kept = await secretSignInStore(t.host, connection).read(app.email);
 		assert.deepEqual([kept?.clientId, kept?.refreshToken], [APP, "r"]);
 	});
@@ -200,7 +213,7 @@ describe("editAccount", () => {
 
 describe("removeAccount", () => {
 	it("takes the account, its sign-in and its secret, and may be repeated", async () => {
-		const app = { email: "gone@example.com", clientId: APP, tenant: "common" };
+		const app = { email: "gone@example.com", clientId: APP, tenant: "common", redirectUri: "" };
 		const token = await signedIn(app);
 		await managing((manage, ctx) => manage.removeAccount({ email: app.email }, ctx));
 		assert.equal(await shown(app.email, (account) => account === undefined), undefined);
@@ -218,7 +231,9 @@ describe("removeAccount", () => {
 
 describe("a holder of version 3", () => {
 	it("is still answered the accounts as that version gave them", async () => {
-		await managing((manage, ctx) => manage.addAccount({ email: "old@example.com", clientId: APP, tenant: "" }, ctx));
+		await managing((manage, ctx) =>
+			manage.addAccount({ email: "old@example.com", clientId: APP, tenant: "", redirectUri: "" }, ctx),
+		);
 		const client = await t.client(owner, context);
 		await client.root(async (ctx) => {
 			const ref = await ctx.get(Microsoft365KindV3.contract, { workspace: pi, thing: connection });
@@ -228,5 +243,27 @@ describe("a holder of version 3", () => {
 			const [old] = answer.accounts.filter(({ email }) => email === "old@example.com");
 			assert.deepEqual(old, { email: "old@example.com", signedIn: false });
 		}, context);
+	});
+});
+
+describe("a holder of version 4", () => {
+	it("sees, adds and changes accounts as that version did, their redirect URI left as it is", async () => {
+		const app = { email: "four@example.com", clientId: APP, tenant: "common" };
+		const client = await t.client(owner, context);
+		await client.root(async (ctx) => {
+			const ref = await ctx.get(Microsoft365KindV4.contract, { workspace: pi, thing: connection });
+			const manage = withTicks(ref, "manage");
+			assert.ok(manage);
+			await manage.addAccount(app, ctx);
+			assert.equal((await shown(app.email, (account) => account !== undefined))?.redirectUri, "");
+			await managing((now, own) => now.editAccount({ email: app.email, redirectUri: OWN_ADDRESS }, own));
+			await manage.editAccount({ email: app.email, tenant: "example.com" }, ctx);
+			const isChanged = ({ email, tenant }: { email: string; tenant: string }) =>
+				email === app.email && tenant === "example.com";
+			const list = await until(manage.accounts, (all) => all.some(isChanged), within("the change", ctx));
+			assert.deepEqual(list.find(isChanged), { ...app, tenant: "example.com", signedIn: false });
+		}, context);
+		const kept = await shown(app.email, (account) => account?.tenant === "example.com");
+		assert.equal(kept?.redirectUri, OWN_ADDRESS);
 	});
 });

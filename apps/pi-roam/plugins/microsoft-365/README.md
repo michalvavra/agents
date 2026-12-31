@@ -9,10 +9,13 @@ and out. An account needs an app registration in Microsoft Entra:
 
 - its **Application (client) ID** and **Directory (tenant) ID**, both on the registration's Overview. The tenant may also
   be a domain, or `common` (the default), `organizations` or `consumers`.
-- the redirect URI `http://localhost:53134/callback`, registered under mobile and desktop applications.
+- a **Redirect URI**, registered under mobile and desktop applications: `http://localhost:53134/callback`, or another one
+  typed at the account exactly as it is registered. It is `http` on `localhost` or `127.0.0.1`, with a port from 1024 to
+  65535 and any path, without a query or fragment.
 
-Sign in from a browser on the machine Pi runs on. Changing the client ID or the tenant signs the account out, and
-removing an account deletes its sign-in. An account with another email is another account.
+Sign in from a browser on the machine Pi runs on. Changing the client ID or the tenant signs the account out,
+changing the redirect URI doesn't, and removing an account deletes its sign-in. An account with another email is another
+account.
 
 **An email an agent wants to send** shows in the conversation and the Inbox: Send, Edit or Don't send. If the draft
 changes in Outlook meanwhile, nothing is sent. Text with formatting can only be edited in Outlook.

@@ -67,7 +67,7 @@ describe("ConnectionSettings", () => {
 		await type("Application (client) ID", APP);
 		await press("Add");
 		await rowSaying(page, ANN, "Signed out");
-		assert.deepEqual(sent("addAccount"), [{ email: "Ann@Example.com", clientId: APP, tenant: "" }]);
+		assert.deepEqual(sent("addAccount"), [{ email: "Ann@Example.com", clientId: APP, tenant: "", redirectUri: "" }]);
 		await page.loaded();
 		assert.ok(page.screen.queryByText("No accounts yet.") === null);
 		assert.ok(page.screen.queryByLabelText("Email") === null, "the sheet closed");
@@ -125,6 +125,34 @@ describe("ConnectionSettings", () => {
 		await press("Save and sign out");
 		await rowSaying(page, ANN, "Signed out");
 		assert.deepEqual(sent("editAccount"), [{ email: ANN, tenant: "example.com" }]);
+	});
+
+	it("changes the redirect URI, naming the one to register, and leaves the account signed in", async () => {
+		const { page, thing, show, press, type, sent } = await openSettings();
+		await addAccount(thing, ANN, APP, "common");
+		await finishSignIn(thing, ANN, APP, "common");
+		await show();
+		await rowSaying(page, ANN, "Signed in");
+		await press(`Edit ${ANN}`);
+		const input = await page.screen.findByLabelText("Redirect URI");
+		assert.equal(input.getAttribute("placeholder"), "http://localhost:53134/callback");
+		await type("Redirect URI", "http://localhost:8400");
+		await page.screen.findByText(/where http:\/\/localhost:8400 has to be/);
+		await type("Redirect URI", "?x");
+		await press("Save");
+		await page.screen.findByText(/^Enter http:\/\/localhost or/);
+		assert.deepEqual(sent("editAccount"), []);
+		await page.user.click(input);
+		await page.user.keyboard("{End}{Backspace}{Backspace}");
+		await type("Redirect URI", "/back");
+		await page.screen.findByText(/where http:\/\/localhost:8400\/back has to be/);
+		assert.ok(page.screen.queryByText(/^Saving signs/) === null);
+		await press("Save");
+		await page.screen.findByRole("button", { name: `Edit ${ANN}` });
+		await page.loaded();
+		assert.ok(page.screen.queryByText("Edit account") === null, "the sheet closed");
+		assert.deepEqual(sent("editAccount"), [{ email: ANN, redirectUri: "http://localhost:8400/back" }]);
+		await rowSaying(page, ANN, "Signed in");
 	});
 
 	it("asks before it removes an account", async () => {
