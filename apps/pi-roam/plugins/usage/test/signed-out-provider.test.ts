@@ -8,8 +8,8 @@ import { BACKGROUND_CONTEXT as context, idOf, ThingsList, until } from "@earendi
 import { Things } from "@earendil-works/pi-roam/v1/server";
 import { owner, TEST_MODEL_PROVIDER, testHarness, testServer, within } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
-import type { AvailableModels } from "../available-models.ts";
 import { UNNEEDED_BUILT_INS } from "../../../shared/unneeded-built-ins.ts";
+import type { AvailableModels } from "../available-models.ts";
 import { UsageOverviewKind } from "../contract.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));

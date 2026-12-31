@@ -8,7 +8,6 @@ import { BillingLabel } from "./billing-label.tsx";
 import { useLimitResetsText } from "./use-limit-resets-text.ts";
 import type { PreferenceRule, PreferenceTier, UsageReport } from "./contract.ts";
 import { limitStanding } from "./limit-groups.ts";
-import { formatCredit, formatDuration, formatShare, limitFullName } from "./usage-format.ts";
 import { messages, type UsageTexts } from "./messages.ts";
 import { familyOfKey, modelFamilyOf } from "./model-names.ts";
 import {
@@ -20,6 +19,7 @@ import {
 import { PreferenceModels } from "./preference-models.tsx";
 import styles from "./preference-row.module.css";
 import { useCurrentMinute } from "./use-current-minute.ts";
+import { formatCredit, formatDuration, formatShare, limitFullName } from "./usage-format.ts";
 import type { UsageTooltipHandle } from "./usage-tooltip.tsx";
 
 /** Where a row's menu moves it: a step in its tier, or to the end of another. */

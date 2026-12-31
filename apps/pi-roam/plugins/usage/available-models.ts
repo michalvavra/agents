@@ -23,8 +23,8 @@ import {
 	LOW_PERCENT,
 	usableLimitResets,
 } from "./limit-groups.ts";
-import { isSelectedModel } from "./model-preferences.ts";
 import { matchesModelQuery } from "./model-names.ts";
+import { isSelectedModel } from "./model-preferences.ts";
 import { formatCredit } from "./usage-format.ts";
 
 const FIGURES = {

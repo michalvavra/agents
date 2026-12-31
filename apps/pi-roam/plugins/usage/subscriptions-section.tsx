@@ -113,7 +113,10 @@ function Subscription({
 	);
 }
 
-/** Opens `href` in a new tab; `label` is its name and its tooltip. */
+/**
+ * The way to a provider's own page, an icon of Refresh's size: opens `href` in a new tab; `label` is its name and its
+ * tooltip.
+ */
 function ManageLink({ href, label }: { readonly href: string; readonly label: string }) {
 	return (
 		<Tooltip.Root>
@@ -142,7 +145,10 @@ function ManageLink({ href, label }: { readonly href: string; readonly label: st
 	);
 }
 
-/** A row of the subscriptions' grid, its details on hover or focus. */
+/**
+ * A row of the grid for one limit: its bar with a mark for the time passed, how much is used, and when it resets, the
+ * details on hover or focus.
+ */
 function SubscriptionLimit({
 	window,
 	tooltip,
