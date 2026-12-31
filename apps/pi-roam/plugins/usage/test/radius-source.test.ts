@@ -21,13 +21,10 @@ function answering(body: unknown, status = 200) {
 }
 
 describe("Radius's balance", () => {
-	it("is there only while this Pi is signed in", () => {
+	it("is there only while this Pi is signed in, and about the models of that sign-in alone", () => {
 		assert.equal(radiusSource(undefined), undefined);
-		assert.equal(radiusSource(ACCESS)?.id, "radius");
-	});
-
-	it("is about the models of this Pi's own sign-in alone", () => {
-		assert.equal(radiusSource(ACCESS)?.providerKind, "pi.radius.models");
+		const { id, providerKind } = radiusSource(ACCESS) ?? {};
+		assert.deepEqual([id, providerKind], ["radius", "pi.radius.models"]);
 	});
 
 	it("is read from the organization's billing", async () => {
