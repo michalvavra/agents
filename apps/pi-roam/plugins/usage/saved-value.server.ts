@@ -1,6 +1,8 @@
 // A value kept in Pi's cache folder, so the page has figures at once after a restart while new ones are read. Written
 // beside, then renamed over, so a reader never sees half a file. A file that can't be read, or is of an older shape,
 // counts as none: everything here can be read again.
+// Not `shared/json-cache-file.ts`, which does the same: page tests load this plugin's folder alone, where a server facet
+// that imports from outside it doesn't build.
 
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
