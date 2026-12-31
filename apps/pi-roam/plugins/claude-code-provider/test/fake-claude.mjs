@@ -336,6 +336,11 @@ async function answerTurns() {
 			const synthetic = { id: uuid, model: "<synthetic>", role: "assistant", content, stop_reason: "stop_sequence" };
 			print({ type: "assistant", error: "server_error", message: { ...synthetic, usage: USAGE } });
 			end({ is_error: true, num_turns: 1, result: text, api_error_status: status });
+		} else if (answer.message.stop_reason === "max_tokens") {
+			const content = [{ type: "text", text: "API Error: Claude's response exceeded the output token maximum." }];
+			const synthetic = { id: uuid, model: "<synthetic>", role: "assistant", content, stop_reason: "stop_sequence" };
+			print({ type: "assistant", error: "max_output_tokens", message: { ...synthetic, usage: USAGE } });
+			end({ is_error: true, num_turns: 1, result: content[0].text });
 		} else {
 			messages.push({ role: "assistant", content: answer.message.content });
 			if (answer.denial) messages.push(answer.denial);

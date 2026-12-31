@@ -265,7 +265,8 @@ export class ClaudeProcess {
 			});
 			if (outcome.kind === "failed") throw outcome.error;
 			const { message, usage } = outcome;
-			this.#remember(input, message);
+			// After an error of its own, as about a cut-off answer, Claude Code may hold messages Pi doesn't have.
+			if (ended.nativeError === undefined) this.#remember(input, message);
 			return {
 				message,
 				usage,

@@ -183,6 +183,28 @@ describe("the Claude Code process pool", () => {
 		assert.deepEqual([after.message.id, await started()], ["m_fake", 2]);
 	});
 
+	it("takes an answer cut off at the output limit, and keeps no process after Claude Code's error about it", async (t) => {
+		const url = await loopbackServer(t, async (request, response) => {
+			await requestText(request);
+			response
+				.writeHead(200, { "content-type": "text/event-stream" })
+				.end(
+					sseBody(
+						START,
+						{ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+						{ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "One, tw" } },
+						{ type: "content_block_stop", index: 0 },
+						{ type: "message_delta", delta: { stop_reason: "max_tokens" }, usage: { output_tokens: 3 } },
+						{ type: "message_stop" },
+					),
+				);
+		});
+		const { ask, pool } = await fakePool(t, url);
+		const { message } = await ask([userFrame("Count")], { sessionId: "cut off" });
+		assert.deepEqual([message.stop_reason, message.content], ["max_tokens", [{ type: "text", text: "One, tw" }]]);
+		assert.equal(pool.warmCount, 0);
+	});
+
 	it("takes the answer Claude Code prints itself when no request went through the relay", async (t) => {
 		const { ask, started, requests } = await fakePool(t);
 		const session = { sessionId: "direct", env: { FAKE_TURN: "direct" } };
