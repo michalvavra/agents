@@ -5,8 +5,7 @@ import { useMessages } from "@earendil-works/pi-roam/v1/web";
 import type { UsageMetric } from "./breakdown-lines.ts";
 import type { UsedAmounts } from "./contract.ts";
 import { messages } from "./messages.ts";
-import { usageCost } from "./usage-cost.ts";
-import { formatCount, formatDollars, formatShare } from "./usage-format.ts";
+import { formatCount, formatDollars, formatShare, usageCost } from "./usage-format.ts";
 import type { UsageTip, UsageTooltipHandle } from "./usage-tooltip.tsx";
 import styles from "./usage-totals.module.css";
 

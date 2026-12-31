@@ -1,6 +1,9 @@
-// How the page writes numbers, times and shares, and how it orders and colours limits. Pure functions.
+// How the page writes numbers, times and shares, how it names, orders and colours limits, and what some use cost, in
+// words. Pure functions, so the bars, the table, the totals, the calendar, the sidebar's ring and the setting say it the
+// same way.
 
-import type { UsageCredit, UsageWindow } from "./contract.ts";
+import type { UsageCredit, UsageWindow, UsedAmounts } from "./contract.ts";
+import type { UsageTexts } from "./messages.ts";
 
 /** A limit against an even pace through its window. */
 export type LimitPace = {
@@ -14,6 +17,16 @@ export type LimitPace = {
 
 /** How alarming a limit is: `negative` is nearly used up, `warning` on the way there. */
 export type LimitAlarm = "neutral" | "warning" | "negative";
+
+/** A name and its value, as a tooltip lists them. */
+export type FigureLine = readonly [name: string, value: string];
+
+/** A cost as a cell's text, a tooltip's lines, and what to add where answers had no price. */
+export type UsageCost = {
+	readonly text: string;
+	readonly lines: readonly FigureLine[];
+	readonly note?: string;
+};
 
 /** `value` brought into 0 to 100. */
 export function clampPercent(value: number): number {
@@ -100,4 +113,28 @@ export function orderLimits(windows: readonly UsageWindow[]): readonly UsageWind
 	return names.flatMap((name) =>
 		windows.filter((window) => window.name === name).sort((a, b) => length(a) - length(b)),
 	);
+}
+
+/** "5h", "week": a limit's period in words. */
+export function limitPeriodName(period: string, t: UsageTexts): string {
+	return period === "7d" ? t("weekPeriod") : period;
+}
+
+/** "Claude, week". */
+export function limitFullName({ name, period }: Pick<UsageWindow, "name" | "period">, t: UsageTexts): string {
+	return t("limitName", name, limitPeriodName(period, t));
+}
+
+/**
+ * The cost of `used`, in the texts `t` and the numbers of `locale`: what was paid apart from what a subscription covers,
+ * which is marked `*` as it is no real cost.
+ */
+export function usageCost(used: UsedAmounts, t: UsageTexts, locale: string | undefined): UsageCost {
+	const { paid, covered, unpriced, answers } = used;
+	const lines: FigureLine[] = [];
+	if (paid > 0) lines.push([t("paid"), formatDollars(paid, locale)]);
+	if (covered > 0) lines.push([t("covered"), `${formatDollars(covered, locale)}*`]);
+	const text = lines.length === 0 ? "—" : `${formatDollars(paid + covered, locale)}${covered > 0 ? "*" : ""}`;
+	if (unpriced === 0) return { text, lines };
+	return { text, lines, note: unpriced === answers ? t("noPrice") : t("partlyPriced", formatCount(unpriced, locale)) };
 }

@@ -9,8 +9,7 @@ import styles from "./breakdown-row.module.css";
 import { ColorSwatch } from "./color-swatch.tsx";
 import type { StatRow } from "./contract.ts";
 import { messages } from "./messages.ts";
-import { usageCost } from "./usage-cost.ts";
-import { formatCount, formatShare } from "./usage-format.ts";
+import { formatCount, formatShare, usageCost } from "./usage-format.ts";
 import type { UsageTip, UsageTooltipHandle } from "./usage-tooltip.tsx";
 
 /** What every line counts by, the whole its share is of, and the table's tooltip. */

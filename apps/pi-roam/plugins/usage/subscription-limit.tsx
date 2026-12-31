@@ -3,12 +3,17 @@
 import { Meter, Tooltip } from "@earendil-works/elanor-react";
 import { useMessages } from "@earendil-works/pi-roam/v1/web";
 import type { UsageWindow } from "./contract.ts";
-import { limitPeriodName } from "./limit-names.ts";
+import {
+	clampPercent,
+	type FigureLine,
+	formatDuration,
+	limitAlarm,
+	limitPace,
+	limitPeriodName,
+} from "./usage-format.ts";
 import { messages } from "./messages.ts";
 import styles from "./subscription-limit.module.css";
 import { useCurrentMinute } from "./use-current-minute.ts";
-import type { FigureLine } from "./usage-cost.ts";
-import { clampPercent, formatDuration, limitAlarm, limitPace } from "./usage-format.ts";
 import type { UsageTooltipHandle } from "./usage-tooltip.tsx";
 
 /** A row of the subscriptions' grid, its details on hover or focus. */

@@ -10,8 +10,7 @@ import { messages } from "./messages.ts";
 import type { ProviderLooks } from "./provider-colors.ts";
 import { type CalendarCell, calendarStep, usageCalendar } from "./usage-calendar.ts";
 import styles from "./usage-calendar-grid.module.css";
-import { usageCost } from "./usage-cost.ts";
-import { formatCount } from "./usage-format.ts";
+import { formatCount, usageCost } from "./usage-format.ts";
 import type { UsageTip, UsageTooltipHandle } from "./usage-tooltip.tsx";
 
 /** A Monday, a Wednesday and a Friday: every other row of the calendar is named. */

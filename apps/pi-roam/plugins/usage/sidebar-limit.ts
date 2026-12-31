@@ -3,9 +3,8 @@
 
 import type { EpochMs } from "@earendil-works/pi-roam/v1";
 import type { LimitChoice, SidebarLimit, UsageReport, UsageWindow } from "./contract.ts";
-import { limitFullName } from "./limit-names.ts";
+import { clampPercent, limitFullName, orderLimits } from "./usage-format.ts";
 import type { UsageTexts } from "./messages.ts";
-import { clampPercent, orderLimits } from "./usage-format.ts";
 
 /** A limit a subscription reports now. */
 type ReportedLimit = {

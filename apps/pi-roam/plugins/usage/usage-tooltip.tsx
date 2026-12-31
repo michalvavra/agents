@@ -3,7 +3,7 @@
 
 import { Tooltip } from "@earendil-works/elanor-react";
 import { type ReactNode, useState } from "react";
-import type { FigureLine } from "./usage-cost.ts";
+import type { FigureLine } from "./usage-format.ts";
 import styles from "./usage-tooltip.module.css";
 
 /** A tooltip's text: a title over lines of a name and a value, and a note below them. */
