@@ -8,10 +8,14 @@ import { DAY_PARTS } from "./session-stats.ts";
 
 /** What the page counts by. */
 export const USAGE_METRICS = ["sessions", "answers", "tokens"] as const;
+
+/** One thing to count by. */
 export type UsageMetric = (typeof USAGE_METRICS)[number];
 
 /** What the page breaks a range down by. */
 export const USAGE_BREAKDOWNS = ["provider", "model", "folder", "weekday", "time"] as const;
+
+/** One way to break a range down. */
 export type UsageBreakdown = (typeof USAGE_BREAKDOWNS)[number];
 
 /** How many models or folders the table shows: the rest are hardly used. */

@@ -18,6 +18,8 @@ export function useUsageTooltip() {
 	const [handle] = useState(() => Tooltip.createHandle<UsageTip>());
 	return handle;
 }
+
+/** What `useUsageTooltip` gives: a component with triggers takes it from its section. */
 export type UsageTooltipHandle = ReturnType<typeof useUsageTooltip>;
 
 /** The one tooltip of `handle`'s triggers. */
