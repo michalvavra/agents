@@ -261,7 +261,7 @@ export const INITIAL_CATALOG_STATE: ClaudeCatalogState = {
  * The state before the first check when the CLI, still at `command`, listed `saved` before: as ready as it was then, for
  * a turn that can't wait for the check. Whose account it is, the check says.
  */
-export function savedCatalogState(
+function savedCatalogState(
 	command: string,
 	{ rows, refreshedAt, plan, planTier }: SavedClaudeCatalog,
 	anthropic: AnthropicModels,

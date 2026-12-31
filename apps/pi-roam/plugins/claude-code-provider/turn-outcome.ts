@@ -117,7 +117,8 @@ function relayedProblem(relayed: Extract<RelayedAnswer, { kind: "used" }>): stri
 
 /**
  * An error's text as a session stores it: without secrets, usage credit refusals explained, a full context or a
- * request too large named as pi-ai knows it, which makes Pi compact the conversation. The words added stand first, where no redaction reaches them.
+ * request too large named as pi-ai knows it, which makes Pi compact the conversation. The words added stand first, where
+ * no redaction reaches them.
  */
 export function describeTurnError(error: unknown): string {
 	const message = redactedErrorText(error);

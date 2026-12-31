@@ -118,6 +118,9 @@ function acceptedToolCallIds(message: AssistantMessage): Map<string, string> {
 	return accepted;
 }
 
+/** The diagnostic type the carrier is stored under. */
+const REPLAY_CARRIER_DIAGNOSTIC = "claude-code.native-assistant.v1";
+
 /** Another model's answer, its tool calls under `ids`. Its thinking goes: only its own model accepts the signatures. */
 function foreignAnswer(message: AssistantMessage, ids: ReadonlyMap<string, string>): AssistantMessage {
 	return {
@@ -299,9 +302,6 @@ export function newestEffortOf(messages: readonly Message[]): string | undefined
 	const isKnown = newest !== undefined && replayCarrierOf(newest)?.precedingSystemMessages !== undefined;
 	return isKnown ? newest.providerThinkingLevel : undefined;
 }
-
-/** The diagnostic type the carrier is stored under. */
-const REPLAY_CARRIER_DIAGNOSTIC = "claude-code.native-assistant.v1";
 
 /** What of an answer a person or a tool acts on: a change of it makes the carrier stale. */
 type AnswerProjection = {

@@ -29,7 +29,7 @@ Claude Code reports the plan's limits with each turn. An answer charged to usage
 
 ## Processes
 
-A process that answered can answer the next message of the same conversation. It is used only for an exact continuation with the same settings. At most two wait, for at most five minutes. After a tool call none is kept: Claude Code already holds the inert tool's denial where Pi has the real result.
+A process that answered can answer the next message of the same conversation. It is used only for an exact continuation with the same settings. At most two wait, for at most five minutes. After a tool call none is kept: Claude Code already holds the inert tool's denial where Pi has the real result. Nor is one after Claude Code reported an error of its own about an answer that counts, such as one cut off at a limit.
 
 A warm process that fails before it showed or sent anything is replaced once by a new one. Closing the plugin ends every process.
 
@@ -65,3 +65,5 @@ Replayed answers name the model that gave them. Claude Code drops signed thinkin
 What Claude Code or Anthropic says is redacted before it is shown, logged or stored (`shared/secret-redaction.ts` of the repository), and only then cut to length.
 
 Claude Code's own retries are off, so Pi's are the only ones, and Pi decides by the error's words. `turn-outcome.ts` makes them. Its table of tests holds each wording together with whether Pi retries it.
+
+A full context, or a request too large for Anthropic (HTTP 413), is named so that Pi compacts the conversation. A tool call whose arguments are broken or cut off is no error of the turn: Pi gets it with `argumentsError`, and Claude hears what was wrong.
