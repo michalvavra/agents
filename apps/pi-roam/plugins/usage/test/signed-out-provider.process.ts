@@ -5,37 +5,29 @@ import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { BACKGROUND_CONTEXT as context, idOf, ThingsList, until } from "@earendil-works/pi-roam/v1";
-import { Things } from "@earendil-works/pi-roam/v1/server";
-import { owner, TEST_MODEL_PROVIDER, testHarness, testServer, within } from "@earendil-works/pi-roam/v1/testing";
+import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
+import { owner, TEST_MODEL_PROVIDER, testHarness, testServer } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
 import { UNNEEDED_BUILT_INS } from "../../../shared/unneeded-built-ins.ts";
 import type { AvailableModels } from "../available-models.ts";
-import { UsageOverviewKind } from "../contract.ts";
+import { USAGE_PLUGIN, withUsage } from "./served-usage.ts";
 
-const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const ACME = fileURLToPath(new URL("../../../test-plugins/acme-models", import.meta.url));
 
 it("tells agents of a signed out provider that lists no models", async () => {
 	const server = await testServer(
-		{ plugins: [ROOT, ACME, TEST_MODEL_PROVIDER], leaveOut: UNNEEDED_BUILT_INS },
+		{ plugins: [USAGE_PLUGIN, ACME, TEST_MODEL_PROVIDER], leaveOut: UNNEEDED_BUILT_INS },
 		context,
 	);
 	try {
-		const harness = await testHarness(server, { plugins: [ROOT, ACME] }, context);
+		const harness = await testHarness(server, { plugins: [USAGE_PLUGIN, ACME] }, context);
 		try {
-			const client = await server.client(await owner(server, context), context);
-			const pi = await server.host.root(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx), context);
-			await client.root(async (ctx) => {
-				const things = await ctx.get(ThingsList, { workspace: pi, kind: UsageOverviewKind.name, from: "" });
-				const listed = await until(things.list, ({ rows }) => rows.length > 0, within("the Usage thing", ctx));
-				const thing = listed.rows.map((row) => idOf(UsageOverviewKind, row)).find((id) => id !== undefined)!;
-				const usage = await ctx.get(UsageOverviewKind.contract, { workspace: pi, thing });
+			await withUsage(server, await owner(server, context), async (usage, ctx, thing) => {
 				await usage.editModelPreferences!({ edit: { kind: "enable", on: true } }, ctx);
 				// The holding types a thing by no kind: this one is the Usage thing.
 				const isOn = (ref: unknown) => (ref as typeof usage).modelPreferences?.value.enabled === true;
 				await harness.held(thing, ({ ref }) => isOn(ref), ctx);
-			}, context);
+			});
 			const code = "return await tools.michalvavra__usage__overview__available_models({});";
 			harness.respond([
 				fauxAssistantMessage([fauxToolCall("codemode", { code })], { stopReason: "toolUse" }),

@@ -123,10 +123,11 @@ In the package's folder (`apps/pi-roam`):
 ```sh
 pnpm run check
 pnpm test
+pnpm run test:process
 pnpm run test:page
 ```
 
-`test-plugins/acme-models` has the made-up subscriptions and models the page tests of the model preferences run on.
+`test-plugins/acme-models` has the made-up subscriptions and models the tests of the model preferences run on.
 
 ## License
 

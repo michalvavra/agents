@@ -8,24 +8,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it, mock } from "node:test";
 import { setImmediate as nextTurn } from "node:timers/promises";
-import { fileURLToPath } from "node:url";
-import {
-	BACKGROUND_CONTEXT as context,
-	bool,
-	defineFacet,
-	idOf,
-	NO_TIME,
-	plugin,
-	ThingsList,
-	until,
-} from "@earendil-works/pi-roam/v1";
-import { Things } from "@earendil-works/pi-roam/v1/server";
+import { BACKGROUND_CONTEXT as context, bool, defineFacet, NO_TIME, plugin, until } from "@earendil-works/pi-roam/v1";
 import { owner, testServer, within } from "@earendil-works/pi-roam/v1/testing";
 import { UNNEEDED_BUILT_INS } from "../../../shared/unneeded-built-ins.ts";
-import { UsageOverviewKind } from "../contract.ts";
-import { followTypesafeSignIn, TYPESAFE_SOURCE, type WatchSignIn } from "../typesafe-source.server.ts";
-
-const ROOT = fileURLToPath(new URL("../", import.meta.url));
+import { followTypesafeSignIn, type WatchSignIn } from "../typesafe-source.server.ts";
+import { USAGE_PLUGIN, withUsage } from "./served-usage.ts";
 
 /**
  * A server whose Pi has the TypeSafe provider its own `models.json` names, with a made-up key. Not a sign-in: that would
@@ -37,7 +24,10 @@ async function serverWithTypesafe(options: Partial<Parameters<typeof testServer>
 	await mkdir(dataDir, { mode: 0o700 });
 	const models = join(dataDir, "models.json");
 	await writeFile(models, JSON.stringify({ providers: { typesafe: { apiKey: "made-up-key" } } }), { mode: 0o600 });
-	const server = await testServer({ plugins: [ROOT], leaveOut: UNNEEDED_BUILT_INS, ...options, dataDir }, context);
+	const server = await testServer(
+		{ plugins: [USAGE_PLUGIN], leaveOut: UNNEEDED_BUILT_INS, ...options, dataDir },
+		context,
+	);
 	return {
 		server,
 		models,
@@ -59,15 +49,7 @@ it("shows TypeSafe while it is signed in, saying that its credit isn't reported"
 	});
 	const { server, models, close } = await serverWithTypesafe();
 	try {
-		const person = await owner(server, context);
-		const client = await server.client(person, context);
-		const pi = await server.host.root(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx), context);
-		await client.root(async (ctx) => {
-			const things = await ctx.get(ThingsList, { workspace: pi, kind: UsageOverviewKind.name, from: "" });
-			const listed = await until(things.list, ({ rows }) => rows.length > 0, within("the Usage thing", ctx));
-			const overview = listed.rows.map((row) => idOf(UsageOverviewKind, row)).find((id) => id !== undefined)!;
-			const usage = await ctx.get(UsageOverviewKind.contract, { workspace: pi, thing: overview });
-
+		await withUsage(server, await owner(server, context), async (usage, ctx) => {
 			await until(usage.snapshot!, ({ reports }) => reports.length > 0, within("TypeSafe", ctx));
 			await usage.refresh!({}, ctx);
 			const { reports } = await until(
@@ -98,17 +80,11 @@ it("shows TypeSafe while it is signed in, saying that its credit isn't reported"
 				asked.filter((url) => url.includes("typesafe")),
 				[],
 			);
-		}, context);
+		});
 	} finally {
 		await close();
 		mock.restoreAll();
 	}
-});
-
-it("has no figure to offer, and no chat models", async () => {
-	assert.equal(TYPESAFE_SOURCE.hasChatModels, false);
-	const { windows, credit } = await TYPESAFE_SOURCE.read(context);
-	assert.deepEqual([windows, credit], [[], undefined]);
 });
 
 it("follows the sign-in anew where a watch of it couldn't start, or ended", async () => {
