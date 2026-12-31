@@ -1,4 +1,4 @@
-/* The switch over the table; the table's lines are in `breakdown-row.module.css`. */
+/* The switch over the table. */
 .breakdown {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
@@ -47,5 +47,121 @@
 	/* Tighter, so most tables fit a phone without scrolling. */
 	.table :is(th, td):not(:first-child) {
 		padding-inline-start: var(--semantic-dimension-space-padding-small);
+	}
+}
+
+/* A line of the table. A table's row takes no corners: its cells carry the fill and, at both ends, its corners. */
+.row {
+	border-radius: var(--semantic-dimension-radius-small);
+}
+
+/* The room of the rule above the line; the fill stays below it. */
+.row > * {
+	position: relative;
+	border-block-start: var(--semantic-dimension-border-width-small) solid transparent;
+	background-clip: padding-box;
+}
+
+/* The rule itself, as long as the text and not as the fill, which reaches out. */
+.row > *::before {
+	content: "";
+	position: absolute;
+	inset-block-start: calc(-1 * var(--semantic-dimension-border-width-small));
+	inset-inline: 0;
+	border-block-start: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
+	pointer-events: none;
+}
+
+.row > :first-child {
+	border-start-start-radius: var(--semantic-dimension-radius-small);
+	border-end-start-radius: var(--semantic-dimension-radius-small);
+}
+
+.row > :first-child::before {
+	inset-inline-start: var(--semantic-dimension-space-padding-small);
+}
+
+.row > :last-child {
+	border-start-end-radius: var(--semantic-dimension-radius-small);
+	border-end-end-radius: var(--semantic-dimension-radius-small);
+}
+
+.row > :last-child::before {
+	inset-inline-end: var(--semantic-dimension-space-padding-small);
+}
+
+.row[data-opens] {
+	cursor: pointer;
+}
+
+@media (hover: hover) and (pointer: fine) {
+	.row:hover > * {
+		background: var(--semantic-color-background-fill-ghost-neutral-hover);
+	}
+}
+
+.row[data-opens]:active > * {
+	background: var(--semantic-color-background-fill-ghost-neutral-active);
+}
+
+.row:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
+	/* Inside: the table's scroll area would cut it off at the sides. */
+	outline-offset: calc(-1 * var(--semantic-dimension-border-width-focus-halo));
+}
+
+.name {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+	min-inline-size: 0;
+}
+
+/* A line under the one that opened it, its name under that one's. */
+.row[data-part] .name {
+	padding-inline-start: calc(var(--semantic-dimension-size-icon) + 2 * var(--semantic-dimension-space-gap-medium));
+	color: var(--semantic-color-text-secondary);
+}
+
+/* The button that opens a line, or its room on a line that has none, so names line up. */
+.fold {
+	flex: none;
+	min-inline-size: calc(var(--semantic-dimension-size-icon) + 2 * var(--semantic-dimension-space-padding-xxx-small));
+	margin-block: calc(-1 * var(--semantic-dimension-space-padding-x-small));
+}
+
+.fold[aria-expanded="true"] svg {
+	rotate: 90deg;
+}
+
+.text {
+	display: inline-flex;
+	align-items: baseline;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.aside {
+	font: var(--semantic-typography-ui-secondary);
+	color: var(--semantic-color-text-secondary);
+}
+
+@container (inline-size < 34rem) {
+	.name {
+		gap: var(--semantic-dimension-space-gap-x-small);
+	}
+
+	/* What goes with a name stands under it. */
+	.text {
+		display: grid;
+		gap: 0;
+	}
+
+	.row[data-part] .name {
+		padding-inline-start: calc(var(--semantic-dimension-size-small) + var(--semantic-dimension-space-gap-x-small));
+	}
+
+	/* A 40px touch target stays inside its line's padding, so it never reaches into the next one. */
+	button.fold {
+		block-size: var(--semantic-dimension-size-large);
 	}
 }
