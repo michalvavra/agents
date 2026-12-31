@@ -4,6 +4,7 @@
 // shown, and when it has waited too long.
 
 import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import {
 	type Api,
 	type AssistantMessage,
@@ -30,18 +31,11 @@ export type AgyModelRequest = {
 };
 
 /** agy's work on one prompt. It can outlast the stream call that sent it, while Pi Roam runs a tool. */
-export type AgyPrompt = {
+type AgyPrompt = {
 	readonly result: Promise<AcpPromptResult>;
 	/** Whether `result` is there, or failed. */
 	settled: boolean;
 };
-
-/** Whether a session with `options` takes `value` for option `id`; one that lists nothing takes anything. */
-function offersConfigValue(options: readonly AcpConfigOption[], id: string, value: string): boolean {
-	if (options.length === 0) return true;
-	const option = options.find((each) => each.id === id);
-	return option !== undefined && (option.values.length === 0 || option.values.includes(value));
-}
 
 /** One agy process with one ACP session. */
 export class AgySession {
@@ -58,7 +52,7 @@ export class AgySession {
 	#acpSessionId = "";
 	#configOptions: readonly AcpConfigOption[] = [];
 	/** The model and level set last, to set them only when they change. */
-	#applied = "";
+	#applied: { readonly model: string; readonly level: string | undefined } | undefined;
 	#closing: Promise<void> | undefined;
 
 	/** Starts agy for `request`, with Pi Roam's tools at `route` when there are any. Throws when there is no CLI. */
@@ -105,13 +99,14 @@ export class AgySession {
 
 	/** Sets the requested model and thinking level where they changed. */
 	async applyModel({ model, options }: AgyModelRequest): Promise<void> {
-		const level = options.reasoning === undefined ? undefined : model.thinkingLevelMap?.[options.reasoning];
-		const wanted = JSON.stringify([model.id, level]);
-		if (wanted === this.#applied) return;
+		// `null` stands for a level the model doesn't have: like none, it isn't set.
+		const level =
+			options.reasoning === undefined ? undefined : (model.thinkingLevelMap?.[options.reasoning] ?? undefined);
+		if (this.#applied?.model === model.id && this.#applied.level === level) return;
 		await this.#setOption("model", model.id);
 		// After the model: one whose thinking can't be set takes the option away.
-		if (typeof level === "string") await this.#setOption("thought_level", level);
-		this.#applied = wanted;
+		if (level !== undefined) await this.#setOption("thought_level", level);
+		this.#applied = { model: model.id, level };
 	}
 
 	/** Sends a prompt; `current` is then agy's work on it. */
@@ -160,6 +155,13 @@ export class AgySession {
 	}
 }
 
+/** Whether a session with `options` takes `value` for option `id`; one that lists nothing takes anything. */
+function offersConfigValue(options: readonly AcpConfigOption[], id: string, value: string): boolean {
+	if (options.length === 0) return true;
+	const option = options.find((each) => each.id === id);
+	return option !== undefined && (option.values.length === 0 || option.values.includes(value));
+}
+
 /** What a tool call of a prompt that a newer message replaced is answered with. */
 const SUPERSEDED_CALL = "The turn was superseded by a new message.";
 
@@ -170,44 +172,13 @@ type ToldTranscript = {
 	readonly systemPrompt: string;
 };
 
-/** `value` with its fields in one order at every depth: a stored tool call may come back with another. */
-function withSortedFields(_key: string, value: unknown): unknown {
-	if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
-	return Object.fromEntries(Object.entries(value).toSorted(([left], [right]) => (left < right ? -1 : 1)));
-}
-
-/** A digest of what `message` says: no times, usage or thinking, which a stored answer may keep otherwise. */
-function saidDigest(message: SpokenMessage): string {
-	const content =
-		typeof message.content === "string" ? [{ type: "text" as const, text: message.content }] : message.content;
-	const items = content.flatMap((item): unknown[] => {
-		if (item.type === "text") return [item.text];
-		if (item.type === "image") return [[item.mimeType, item.data]];
-		return item.type === "toolCall" ? [[item.id, item.name, item.arguments]] : [];
-	});
-	const about = message.role === "toolResult" ? [message.toolCallId, message.isError] : [];
-	return createHash("sha256")
-		.update(JSON.stringify([message.role, about, items], withSortedFields))
-		.digest("hex");
-}
-
-/** The messages of all but the system. The system's are compared by what they come to: the prompt and the tools now. */
-function spokenMessages(messages: readonly Message[]): SpokenMessage[] {
-	return messages.filter((message) => message.role !== "system");
-}
-
-/** What tells one set of tools from another. */
-function toolSetKey(tools: readonly Tool[]): string {
-	return JSON.stringify(tools.map(({ name, description, parameters }) => [name, description, parameters]));
-}
-
 /** The agy session of one Pi Roam conversation, with its tools at `route`. */
 export class AgyConversation extends AgySession {
 	/** Pi Roam's id of the conversation. */
 	readonly sessionId: string;
 	readonly route: ToolRoute;
 	/** agy reads the tools once, as it starts. */
-	readonly #openedWith: string;
+	readonly #openedWith: readonly Tool[];
 	/** The parked calls Pi Roam has; one that came after the stream call ended isn't among them yet. */
 	readonly #shown = new Set<string>();
 	#told: ToldTranscript | undefined;
@@ -217,7 +188,7 @@ export class AgyConversation extends AgySession {
 		super(request, route);
 		this.sessionId = sessionId;
 		this.route = route;
-		this.#openedWith = toolSetKey(route.tools);
+		this.#openedWith = route.tools;
 	}
 
 	/** The system prompt agy was last told; `undefined` before the first prompt. */
@@ -227,7 +198,8 @@ export class AgyConversation extends AgySession {
 
 	/** Whether agy was started with `tools`. */
 	hasTools(tools: readonly Tool[]): boolean {
-		return this.#openedWith === toolSetKey(tools);
+		const opened = this.#openedWith;
+		return opened.length === tools.length && opened.every((tool, index) => isSameTool(tool, tools[index]!));
 	}
 
 	/** Notes that agy now has the transcript as it is in `context`. */
@@ -303,4 +275,39 @@ export class AgyConversation extends AgySession {
 		this.stopWaiting();
 		return super.close();
 	}
+}
+
+/** Whether agy would be told the same of both tools. */
+function isSameTool(left: Tool, right: Tool): boolean {
+	return (
+		left.name === right.name &&
+		left.description === right.description &&
+		(left.parameters === right.parameters || isDeepStrictEqual(left.parameters, right.parameters))
+	);
+}
+
+/** The messages of all but the system. The system's are compared by what they come to: the prompt and the tools now. */
+function spokenMessages(messages: readonly Message[]): SpokenMessage[] {
+	return messages.filter((message) => message.role !== "system");
+}
+
+/** A digest of what `message` says: no times, usage or thinking, which a stored answer may keep otherwise. */
+function saidDigest(message: SpokenMessage): string {
+	const content =
+		typeof message.content === "string" ? [{ type: "text" as const, text: message.content }] : message.content;
+	const items = content.flatMap((item): unknown[] => {
+		if (item.type === "text") return [item.text];
+		if (item.type === "image") return [[item.mimeType, item.data]];
+		return item.type === "toolCall" ? [[item.id, item.name, item.arguments]] : [];
+	});
+	const about = message.role === "toolResult" ? [message.toolCallId, message.isError] : [];
+	return createHash("sha256")
+		.update(JSON.stringify([message.role, about, items], withSortedFields))
+		.digest("hex");
+}
+
+/** `value` with its fields in one order at every depth: a stored tool call may come back with another. */
+function withSortedFields(_key: string, value: unknown): unknown {
+	if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
+	return Object.fromEntries(Object.entries(value).toSorted(([left], [right]) => (left < right ? -1 : 1)));
 }
