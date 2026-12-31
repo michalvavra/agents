@@ -1,28 +1,6 @@
 // JSON-RPC over a program's pipes, one message per line: requests with their timeouts, notifications, and the requests
 // the other side makes. It knows nothing of ACP or of the process; whoever owns the pipes feeds and closes it.
 
-/** The longest line taken: a frame can carry a whole file, but one without an end must not fill the memory. */
-export const MAX_FRAME_LENGTH = 32 * 1024 * 1024;
-
-/** What a browser the program opens prints to the same pipe, alone on a line or glued before a message. */
-const BROWSER_NOISE = "Opening in existing browser session.";
-
-/** A message as it arrives. Nothing of it is trusted beyond being an object. */
-type IncomingMessage = {
-	readonly id?: unknown;
-	readonly method?: unknown;
-	readonly params?: unknown;
-	readonly result?: unknown;
-	readonly error?: unknown;
-};
-
-type PendingRequest = {
-	readonly method: string;
-	readonly timer: NodeJS.Timeout | undefined;
-	resolve(result: unknown): void;
-	reject(error: Error): void;
-};
-
 /** What a `JsonRpcSession` needs of its owner. */
 export type JsonRpcHandlers = {
 	/** Writes one line, without its line break. */
@@ -34,26 +12,24 @@ export type JsonRpcHandlers = {
 	readonly onOverflow: () => void;
 };
 
-/** Reads one line as a message; `undefined` for a line that is none. */
-function parseFrame(line: string): IncomingMessage | undefined {
-	const noise = line.indexOf(BROWSER_NOISE);
-	// A message may hold these words in a text, so the line is first read as it is.
-	const candidates = noise < 0 ? [line] : [line, line.slice(noise + BROWSER_NOISE.length)];
-	for (const candidate of candidates) {
-		try {
-			const message: unknown = JSON.parse(candidate);
-			if (typeof message === "object" && message !== null) return message;
-		} catch {
-			// Not a message: programs print other lines too.
-		}
-	}
-	return undefined;
-}
+type PendingRequest = {
+	readonly method: string;
+	readonly timer: NodeJS.Timeout | undefined;
+	resolve(result: unknown): void;
+	reject(error: Error): void;
+};
 
-function rpcErrorText(error: unknown): string {
-	const { message, code } = (typeof error === "object" && error !== null ? error : {}) as Record<string, unknown>;
-	return `${typeof message === "string" ? message : "unknown error"} (${String(code)})`;
-}
+/** A message as it arrives. Nothing of it is trusted beyond being an object. */
+type IncomingMessage = {
+	readonly id?: unknown;
+	readonly method?: unknown;
+	readonly params?: unknown;
+	readonly result?: unknown;
+	readonly error?: unknown;
+};
+
+/** The longest line taken: a frame can carry a whole file, but one without an end must not fill the memory. */
+export const MAX_FRAME_LENGTH = 32 * 1024 * 1024;
 
 /** One JSON-RPC conversation over a pair of pipes. */
 export class JsonRpcSession {
@@ -149,4 +125,28 @@ export class JsonRpcSession {
 			this.#send({ id, error: { code: -32000, message } });
 		}
 	}
+}
+
+/** What a browser the program opens prints to the same pipe, alone on a line or glued before a message. */
+const BROWSER_NOISE = "Opening in existing browser session.";
+
+/** Reads one line as a message; `undefined` for a line that is none. */
+function parseFrame(line: string): IncomingMessage | undefined {
+	const noise = line.indexOf(BROWSER_NOISE);
+	// A message may hold these words in a text, so the line is first read as it is.
+	const candidates = noise < 0 ? [line] : [line, line.slice(noise + BROWSER_NOISE.length)];
+	for (const candidate of candidates) {
+		try {
+			const message: unknown = JSON.parse(candidate);
+			if (typeof message === "object" && message !== null) return message;
+		} catch {
+			// Not a message: programs print other lines too.
+		}
+	}
+	return undefined;
+}
+
+function rpcErrorText(error: unknown): string {
+	const { message, code } = (typeof error === "object" && error !== null ? error : {}) as Record<string, unknown>;
+	return `${typeof message === "string" ? message : "unknown error"} (${String(code)})`;
 }

@@ -33,23 +33,6 @@ const DENIED_NATIVE_TOOLS = ["command(*)", "write_file(*)", "read_url(*)", "exec
 /** What agy asks for each time. Unasked it reads the whole temporary folder, with the other sessions' private folders. */
 const ASKED_NATIVE_TOOLS = ["read_file(*)"];
 
-/** Writes a config file only its owner can read: the MCP config holds the bridge's token. */
-function writePrivateJson(file: string, value: unknown): void {
-	fs.mkdirSync(path.dirname(file), { recursive: true });
-	fs.writeFileSync(file, JSON.stringify(value), { mode: 0o600 });
-}
-
-function bridgeConfigEntry({ url, headers, tools }: AgyBridgeConfig) {
-	return {
-		serverUrl: url,
-		headers,
-		// No limit: a tool may wait for a person's approval. agy's own limit is 180 seconds.
-		timeoutSeconds: -1,
-		// Eager: agy gives the model each tool itself, instead of a file to read its schema from.
-		tools: Object.fromEntries(tools.map((name) => [name, { eager: true, background: "off" }])),
-	};
-}
-
 /** Makes a private folder, with Pi Roam's tools in its MCP config when there is a bridge to them. */
 export function makeAgyHome(bridge?: AgyBridgeConfig): AgyHome {
 	// The real path: agy resolves links, and a permission request then names the resolved one.
@@ -74,5 +57,22 @@ export function makeAgyHome(bridge?: AgyBridgeConfig): AgyHome {
 				// Best effort: the system empties its temporary folder.
 			}
 		},
+	};
+}
+
+/** Writes a config file only its owner can read: the MCP config holds the bridge's token. */
+function writePrivateJson(file: string, value: unknown): void {
+	fs.mkdirSync(path.dirname(file), { recursive: true });
+	fs.writeFileSync(file, JSON.stringify(value), { mode: 0o600 });
+}
+
+function bridgeConfigEntry({ url, headers, tools }: AgyBridgeConfig) {
+	return {
+		serverUrl: url,
+		headers,
+		// No limit: a tool may wait for a person's approval. agy's own limit is 180 seconds.
+		timeoutSeconds: -1,
+		// Eager: agy gives the model each tool itself, instead of a file to read its schema from.
+		tools: Object.fromEntries(tools.map((name) => [name, { eager: true, background: "off" }])),
 	};
 }

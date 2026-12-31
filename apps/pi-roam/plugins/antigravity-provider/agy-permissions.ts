@@ -18,24 +18,16 @@ export type AgyPermissionDecision = {
 	readonly answer: AcpPermissionAnswer;
 };
 
-/** The first offered option whose kind passes `test`, selected. */
-function selectOption(params: unknown, test: (kind: string) => boolean): AcpPermissionAnswer | undefined {
-	const { options } = fieldsOf(params);
-	if (!Array.isArray(options)) return undefined;
-	for (const option of options) {
-		const { optionId, kind } = fieldsOf(option);
-		if (typeof optionId === "string" && typeof kind === "string" && test(kind)) {
-			return { outcome: { outcome: "selected", optionId } };
-		}
+/** Decides a permission request of the agy that runs in `home`. */
+export function decideAgyPermission(params: unknown, home: AgyHome): AgyPermissionDecision {
+	const call = fieldsOf(fieldsOf(params).toolCall);
+	const args = fieldsOf(call.args ?? call.rawInput);
+	if (callsPiRoam(call.name, args) || readsSavedResult(call.name, args, home)) {
+		// Only for this once: an "always" would let later calls pass unseen.
+		const answer = selectOption(params, (kind) => kind === "allow_once");
+		if (answer !== undefined) return { kind: "allowed", answer };
 	}
-	return undefined;
-}
-
-/** Refuses a request for this once, else with any reject option, else by cancelling (which ends agy's turn). */
-export function refuseAgyPermission(params: unknown): AgyPermissionDecision {
-	const answer = selectOption(params, (kind) => kind === "reject_once") ??
-		selectOption(params, (kind) => kind.startsWith("reject")) ?? { outcome: { outcome: "cancelled" } };
-	return { kind: "refused", answer };
+	return refuseAgyPermission(params);
 }
 
 /** Whether a call is one of Pi Roam's tools: by its own name, or through agy's `call_mcp_tool`. */
@@ -63,14 +55,22 @@ function readsSavedResult(name: unknown, args: Readonly<Record<string, unknown>>
 	}
 }
 
-/** Decides a permission request of the agy that runs in `home`. */
-export function decideAgyPermission(params: unknown, home: AgyHome): AgyPermissionDecision {
-	const call = fieldsOf(fieldsOf(params).toolCall);
-	const args = fieldsOf(call.args ?? call.rawInput);
-	if (callsPiRoam(call.name, args) || readsSavedResult(call.name, args, home)) {
-		// Only for this once: an "always" would let later calls pass unseen.
-		const answer = selectOption(params, (kind) => kind === "allow_once");
-		if (answer !== undefined) return { kind: "allowed", answer };
+/** Refuses a request for this once, else with any reject option, else by cancelling (which ends agy's turn). */
+export function refuseAgyPermission(params: unknown): AgyPermissionDecision {
+	const answer = selectOption(params, (kind) => kind === "reject_once") ??
+		selectOption(params, (kind) => kind.startsWith("reject")) ?? { outcome: { outcome: "cancelled" } };
+	return { kind: "refused", answer };
+}
+
+/** The first offered option whose kind passes `test`, selected. */
+function selectOption(params: unknown, test: (kind: string) => boolean): AcpPermissionAnswer | undefined {
+	const { options } = fieldsOf(params);
+	if (!Array.isArray(options)) return undefined;
+	for (const option of options) {
+		const { optionId, kind } = fieldsOf(option);
+		if (typeof optionId === "string" && typeof kind === "string" && test(kind)) {
+			return { outcome: { outcome: "selected", optionId } };
+		}
 	}
-	return refuseAgyPermission(params);
+	return undefined;
 }

@@ -21,12 +21,6 @@ export type AgyModel = {
 /** `<slug>\t<label>`: agy prints other lines too. */
 const MODEL_ROW = /^([A-Za-z0-9][\w.-]*)\t+(.+)$/;
 
-/** The level a slug ends with, the model's own slug before it. */
-function splitLevelSlug(slug: string): { readonly id: string; readonly level?: AgyLevel } {
-	const level = AGY_LEVELS.find((each) => slug.length > each.length + 1 && slug.endsWith(`-${each}`));
-	return level === undefined ? { id: slug } : { id: slug.slice(0, -level.length - 1), level };
-}
-
 /** Reads `agy models`' output. */
 export function parseAgyModels(stdout: string): AgyModel[] {
 	const found = new Map<string, { readonly name: string; readonly levels: Set<AgyLevel> }>();
@@ -45,6 +39,12 @@ export function parseAgyModels(stdout: string): AgyModel[] {
 		name,
 		levels: AGY_LEVELS.filter((level) => levels.has(level)),
 	}));
+}
+
+/** The level a slug ends with, the model's own slug before it. */
+function splitLevelSlug(slug: string): { readonly id: string; readonly level?: AgyLevel } {
+	const level = AGY_LEVELS.find((each) => slug.length > each.length + 1 && slug.endsWith(`-${each}`));
+	return level === undefined ? { id: slug } : { id: slug.slice(0, -level.length - 1), level };
 }
 
 /** The model's Pi Roam definition. Its thinking levels travel in `thinkingLevelMap`, all the worker needs of them. */
