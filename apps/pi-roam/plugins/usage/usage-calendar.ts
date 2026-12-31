@@ -17,7 +17,7 @@ export type CalendarCell = {
 };
 
 /** The calendar: its days in order, each month's first day and column, and how many columns there are. */
-export type UsageCalendar = {
+type UsageCalendar = {
 	readonly cells: readonly CalendarCell[];
 	readonly months: readonly { readonly day: string; readonly week: number }[];
 	readonly weeks: number;

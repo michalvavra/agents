@@ -16,7 +16,7 @@ import {
 export const LOW_PERCENT = 15;
 
 /** How a limit stands: `unknown` where no figure says, never "unlimited". */
-export type LimitState = "ok" | "low" | "exhausted" | "unknown";
+type LimitState = "ok" | "low" | "exhausted" | "unknown";
 
 /** What is left of some models' limits: of the tightest one, or of the credit that pays for them. */
 export type LimitStanding = {

@@ -17,13 +17,13 @@ type ReportedLimit = {
 };
 
 /** The limit the ring shows, and what it says: the ring's name and its tooltip. */
-export type ShownLimit = { readonly window: UsageWindow; readonly text: string };
+type ShownLimit = { readonly window: UsageWindow; readonly text: string };
 
 /** One option of the setting. */
-export type SidebarLimitOption = { readonly value: string; readonly label: string; readonly limit: SidebarLimit };
+type SidebarLimitOption = { readonly value: string; readonly label: string; readonly limit: SidebarLimit };
 
 /** What the texts are written with, and the time in epoch milliseconds. */
-export type SidebarLimitOptions = {
+type SidebarLimitOptions = {
 	readonly t: UsageTexts;
 	readonly locale: string | undefined;
 	readonly now: number;

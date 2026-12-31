@@ -29,7 +29,7 @@ export function preferenceKeyOf(text: string): PreferenceKey {
 }
 
 /** Whether `a` and `b` are about the same limit group. */
-export function isSamePreference(a: PreferenceKey, b: PreferenceKey): boolean {
+function isSamePreference(a: PreferenceKey, b: PreferenceKey): boolean {
 	return a.source === b.source && a.group === b.group;
 }
 

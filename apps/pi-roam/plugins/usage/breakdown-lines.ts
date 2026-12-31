@@ -34,7 +34,7 @@ export type BreakdownLine = BreakdownPart & {
 };
 
 /** What the lines are named and ordered with. */
-export type BreakdownOptions = {
+type BreakdownOptions = {
 	readonly metric: UsageMetric;
 	readonly providers: ProviderLooks;
 	readonly t: UsageTexts;

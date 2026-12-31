@@ -6,7 +6,7 @@ import type { UsageCredit, UsageWindow, UsedAmounts } from "./contract.ts";
 import type { UsageTexts } from "./messages.ts";
 
 /** A limit against an even pace through its window. */
-export type LimitPace = {
+type LimitPace = {
 	/** How much of the window has passed, in percent. */
 	readonly elapsed: number;
 	/** How long until it resets, in milliseconds (0: due). */
@@ -22,7 +22,7 @@ export type LimitAlarm = "neutral" | "warning" | "negative";
 export type FigureLine = readonly [name: string, value: string];
 
 /** A cost as a cell's text, a tooltip's lines, and what to add where answers had no price. */
-export type UsageCost = {
+type UsageCost = {
 	readonly text: string;
 	readonly lines: readonly FigureLine[];
 	readonly note?: string;

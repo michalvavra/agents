@@ -7,7 +7,7 @@ import { usableLimitResets } from "./limit-groups.ts";
 import { usagePlugin } from "./plugin.ts";
 
 /** How some models' limits stood: of the tightest one, or of the credit. Times are epoch milliseconds. */
-export type RecordedStanding = {
+type RecordedStanding = {
 	readonly state: "ok" | "low" | "exhausted" | "unknown" | "signedOut";
 	/** What was left of `window`, in percent. */
 	readonly left?: number;
@@ -18,7 +18,7 @@ export type RecordedStanding = {
 };
 
 /** A limit group as it was suggested. */
-export type RecordedGroup = {
+type RecordedGroup = {
 	/** Its source, which is the provider its models answer under, and its key there. */
 	readonly source: string;
 	readonly group: string;

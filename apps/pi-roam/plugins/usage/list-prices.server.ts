@@ -7,7 +7,7 @@ import { type AnyModel, calculateCost, loadProvider } from "@earendil-works/pi-r
 const MAKERS = ["google", "anthropic", "openai"] as const;
 
 /** An answer's tokens by kind. */
-export type AnswerTokens = {
+type AnswerTokens = {
 	readonly input: number;
 	readonly output: number;
 	readonly cacheRead: number;
