@@ -12,7 +12,7 @@ The plugin was rewritten to Pi Roam's style from that commit. No upstream file i
 | The CLI: processes and their reuse | `claude-process.ts`, `claude-process-pool.ts`, `native-event-queue.ts` |
 | The CLI: errors and results | `turn-outcome.ts`, `claude-billing.ts` |
 | The CLI: the request rewrite | `request-rewrite.ts` |
-| The turn relay | `turn-relay.ts`, `anthropic-capture.ts` |
+| The turn relay | `turn-relay.ts` |
 | The transcript | `conversation-replay.ts`, `claude-tools.ts` |
 | The stream | `claude-stream.ts` |
 | The model catalog | `claude-models.ts` |
