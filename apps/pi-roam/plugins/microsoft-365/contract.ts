@@ -69,6 +69,7 @@ export const Microsoft365Kind = Microsoft365KindV3.evolve((e) =>
 
 /** A connection's id. */
 export type Microsoft365Id = IdOf<typeof Microsoft365Kind>;
+/** A connection's id, as tools take it. */
 export const Microsoft365Id = str<Microsoft365Id>();
 
 /** Run this change at Microsoft? A person in the session answers. */
