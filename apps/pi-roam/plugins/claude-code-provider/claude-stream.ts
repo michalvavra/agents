@@ -2,6 +2,7 @@
 // and streamed back as pi-ai's events. One translator builds one answer of Pi's from Anthropic's stream events, block by
 // block, tells its stream each step, and at the end checks what it built against the whole answer the relay captured.
 
+import { isDeepStrictEqual } from "node:util";
 import {
 	type Api,
 	type AssistantMessage,
@@ -42,89 +43,24 @@ import type { AnthropicStreamEvent, NativeContentBlock, NativeMessage, NativeUsa
 import { CLAUDE_CODE_BASE_URL, CLAUDE_CODE_PROVIDER_ID, CLAUDE_CODE_PROVIDER_NAME } from "./own.ts";
 import { describeTurnError } from "./turn-outcome.ts";
 
-/** Lets Anthropic drop thinking whose history changed, as by a compaction, instead of refusing the request. */
-const THINKING_BINDING_BETA = "thinking-binding-controls-2026-08-01";
-
-/** The effort a request on `route` asks for; `undefined`: it doesn't think. */
-function requestedEffort(route: ClaudeCodeRoute, reasoning: SimpleStreamOptions["reasoning"]): string | undefined {
-	if (reasoning) return reasoning === "minimal" ? "low" : reasoning;
-	// Models such as Opus 5.5 refuse `disabled`: the lowest adaptive effort comes closest.
-	return route.disabledThinking ? undefined : "low";
-}
-
-/** The fields of a request on `route` that Claude Code has no option for: its tools, output cap and thinking. */
-export function claudeExtraBody(
-	route: ClaudeCodeRoute,
-	tools: readonly NativeToolDeclaration[],
-	{ maxTokens, reasoning }: Pick<SimpleStreamOptions, "maxTokens" | "reasoning"> = {},
-): Record<string, unknown> {
-	const body = { tools, ...(maxTokens === undefined ? {} : { max_tokens: maxTokens }) };
-	const effort = requestedEffort(route, reasoning);
-	// Claude Code's own edits of old thinking are invalid without thinking.
-	if (effort === undefined) return { ...body, thinking: { type: "disabled" }, context_management: { edits: [] } };
-	const thinking = {
-		type: "adaptive",
-		...(reasoning ? { display: "summarized" } : {}),
-		...(route.effortMarkers ? { block_binding: { prefix_mismatch_behavior: "drop_block" } } : {}),
-	};
-	return {
-		...body,
-		// A model that takes its effort per message thinks adaptively, whatever Claude Code's row says.
-		...(route.adaptiveThinking || route.effortMarkers || !reasoning ? { thinking } : {}),
-		// Where the request rewrite marks the effort per message, this one is part of the cached prompt: it never changes,
-		// and is the lowest, as an organization may cap the effort.
-		output_config: { effort: route.effortMarkers ? "low" : effort },
-	};
-}
-
-/** Pi's request as a turn of Claude Code's, with the tools' names to translate its answer back. */
-function prepareTurn(
-	model: Model<Api>,
-	source: TranscriptContext,
-	options: SimpleStreamOptions | undefined,
-): { readonly input: ClaudeTurnInput; readonly piNames: ReadonlyMap<string, string> } {
-	const route = claudeCodeRouteOf(model);
-	const context = { ...source, messages: prepareReplayMessages(source.messages, model) };
-	const changes = route.nativeToolChanges ? prepareNativeToolChanges(context.messages) : undefined;
-	// Without native tool changes, the request states the system prompt and tools as they are now.
-	const { messages } = changes === undefined ? collapseSystemMessages(context) : context;
-	const initial = getInitialSystemMessage(messages);
-	const nativePrompt = initial === undefined ? "" : getSystemMessageText(initial);
-	const effort = requestedEffort(route, options?.reasoning);
-	const { manifest, nativeTools, piNames } = prepareClaudeTools(getCurrentTools(messages));
-	return {
-		piNames,
-		input: {
-			model: route.route,
-			cwd: process.cwd(),
-			frames: prepareReplayFrames(messages),
-			systemPrompt: changes === undefined ? getCurrentSystemPrompt(messages) : nativePrompt,
-			manifest,
-			extraBody: claudeExtraBody(route, changes?.requestTools ?? nativeTools, options),
-			signal: options?.signal,
-			timeoutMs: options?.timeoutMs,
-			env: options?.env,
-			initialSystemMessages: initialSystemMessagesOf(messages),
-			systemInjections: changes?.systemInjections,
-			precedingSystemMessages: precedingSystemMessagesOf(messages),
-			effort:
-				effort === undefined
-					? undefined
-					: { level: effort, isMarked: route.effortMarkers === true, before: newestEffortOf(messages) },
-			betas: [
-				...(changes === undefined ? [] : [NATIVE_TOOL_CHANGES_BETA]),
-				...(route.effortMarkers && effort !== undefined ? [THINKING_BINDING_BETA] : []),
-			],
-			// A request that wants no cache (a compaction's) is no part of the conversation a warm process continues.
-			sessionId: options?.cacheRetention === "none" ? undefined : options?.sessionId,
+/** The provider whose requests run in `pool`. Pi keeps its models: the server's definitions. */
+export function createClaudeStreamProvider(pool: ClaudeProcessPool): Provider {
+	const stream = (model: Model<Api>, context: TranscriptContext, options?: SimpleStreamOptions) =>
+		streamClaudeTurn(pool, model, context, options);
+	return createProvider({
+		id: CLAUDE_CODE_PROVIDER_ID,
+		name: CLAUDE_CODE_PROVIDER_NAME,
+		baseUrl: CLAUDE_CODE_BASE_URL,
+		auth: {
+			apiKey: {
+				name: "Claude Code login",
+				// pi-ai wants an auth of every provider. Pi's own comes from the server (`authorize`), without a secret.
+				resolve: async () => ({ auth: { apiKey: "external-process" }, source: "Claude Code CLI" }),
+			},
 		},
-	};
-}
-
-/** A diagnostic of a turn, stored with its answer. */
-function turnDiagnostic(type: string, details: object): AssistantMessageDiagnostic {
-	// Plain data of the turn's, partly Claude Code's own JSON.
-	return { type, timestamp: Date.now(), details: details as JsonObject };
+		models: [],
+		api: { stream, streamSimple: stream },
+	});
 }
 
 /** Streams the answer to `context` by `model`, a definition of this plugin's server, through `pool`. */
@@ -175,24 +111,89 @@ async function answerTurn(
 	stream.end();
 }
 
-/** The provider whose requests run in `pool`. Pi keeps its models: the server's definitions. */
-export function createClaudeStreamProvider(pool: ClaudeProcessPool): Provider {
-	const stream = (model: Model<Api>, context: TranscriptContext, options?: SimpleStreamOptions) =>
-		streamClaudeTurn(pool, model, context, options);
-	return createProvider({
-		id: CLAUDE_CODE_PROVIDER_ID,
-		name: CLAUDE_CODE_PROVIDER_NAME,
-		baseUrl: CLAUDE_CODE_BASE_URL,
-		auth: {
-			apiKey: {
-				name: "Claude Code login",
-				// pi-ai wants an auth of every provider. Pi's own comes from the server (`authorize`), without a secret.
-				resolve: async () => ({ auth: { apiKey: "external-process" }, source: "Claude Code CLI" }),
-			},
+/** Lets Anthropic drop thinking whose history changed, as by a compaction, instead of refusing the request. */
+const THINKING_BINDING_BETA = "thinking-binding-controls-2026-08-01";
+
+/** Pi's request as a turn of Claude Code's, with the tools' names to translate its answer back. */
+function prepareTurn(
+	model: Model<Api>,
+	source: TranscriptContext,
+	options: SimpleStreamOptions | undefined,
+): { readonly input: ClaudeTurnInput; readonly piNames: ReadonlyMap<string, string> } {
+	const route = claudeCodeRouteOf(model);
+	const context = { ...source, messages: prepareReplayMessages(source.messages, model) };
+	const changes = route.nativeToolChanges ? prepareNativeToolChanges(context.messages) : undefined;
+	// Without native tool changes, the request states the system prompt and tools as they are now.
+	const { messages } = changes === undefined ? collapseSystemMessages(context) : context;
+	const initial = getInitialSystemMessage(messages);
+	const nativePrompt = initial === undefined ? "" : getSystemMessageText(initial);
+	const effort = requestedEffort(route, options?.reasoning);
+	const { manifest, nativeTools, piNames } = prepareClaudeTools(getCurrentTools(messages));
+	return {
+		piNames,
+		input: {
+			model: route.route,
+			cwd: process.cwd(),
+			frames: prepareReplayFrames(messages),
+			systemPrompt: changes === undefined ? getCurrentSystemPrompt(messages) : nativePrompt,
+			manifest,
+			extraBody: claudeExtraBody(route, changes?.requestTools ?? nativeTools, options),
+			signal: options?.signal,
+			timeoutMs: options?.timeoutMs,
+			env: options?.env,
+			initialSystemMessages: initialSystemMessagesOf(messages),
+			systemInjections: changes?.systemInjections,
+			precedingSystemMessages: precedingSystemMessagesOf(messages),
+			effort:
+				effort === undefined
+					? undefined
+					: { level: effort, isMarked: route.effortMarkers === true, before: newestEffortOf(messages) },
+			betas: [
+				...(changes === undefined ? [] : [NATIVE_TOOL_CHANGES_BETA]),
+				...(route.effortMarkers && effort !== undefined ? [THINKING_BINDING_BETA] : []),
+			],
+			// A request that wants no cache (a compaction's) is no part of the conversation a warm process continues.
+			sessionId: options?.cacheRetention === "none" ? undefined : options?.sessionId,
 		},
-		models: [],
-		api: { stream, streamSimple: stream },
-	});
+	};
+}
+
+/** The fields of a request on `route` that Claude Code has no option for: its tools, output cap and thinking. */
+export function claudeExtraBody(
+	route: ClaudeCodeRoute,
+	tools: readonly NativeToolDeclaration[],
+	{ maxTokens, reasoning }: Pick<SimpleStreamOptions, "maxTokens" | "reasoning"> = {},
+): Record<string, unknown> {
+	const body = { tools, ...(maxTokens === undefined ? {} : { max_tokens: maxTokens }) };
+	const effort = requestedEffort(route, reasoning);
+	// Claude Code's own edits of old thinking are invalid without thinking.
+	if (effort === undefined) return { ...body, thinking: { type: "disabled" }, context_management: { edits: [] } };
+	const thinking = {
+		type: "adaptive",
+		...(reasoning ? { display: "summarized" } : {}),
+		...(route.effortMarkers ? { block_binding: { prefix_mismatch_behavior: "drop_block" } } : {}),
+	};
+	return {
+		...body,
+		// A model that takes its effort per message thinks adaptively, whatever Claude Code's row says.
+		...(route.adaptiveThinking || route.effortMarkers || !reasoning ? { thinking } : {}),
+		// Where the request rewrite marks the effort per message, this one is part of the cached prompt: it never changes,
+		// and is the lowest, as an organization may cap the effort.
+		output_config: { effort: route.effortMarkers ? "low" : effort },
+	};
+}
+
+/** The effort a request on `route` asks for; `undefined`: it doesn't think. */
+function requestedEffort(route: ClaudeCodeRoute, reasoning: SimpleStreamOptions["reasoning"]): string | undefined {
+	if (reasoning) return reasoning === "minimal" ? "low" : reasoning;
+	// Models such as Opus 5.5 refuse `disabled`: the lowest adaptive effort comes closest.
+	return route.disabledThinking ? undefined : "low";
+}
+
+/** A diagnostic of a turn, stored with its answer. */
+function turnDiagnostic(type: string, details: object): AssistantMessageDiagnostic {
+	// Plain data of the turn's, partly Claude Code's own JSON.
+	return { type, timestamp: Date.now(), details: details as JsonObject };
 }
 
 type AnswerBlock = AssistantMessage["content"][number];
@@ -216,55 +217,6 @@ export function emptyAnswer(model: Model<Api>): AssistantMessage {
 		stopReason: "pending",
 		timestamp: Date.now(),
 	};
-}
-
-/** Anthropic's stop `reason` as pi-ai's, with an error's text. */
-function stopReasonOf(reason: string | null | undefined): { stopReason: StopReason; errorMessage?: string } {
-	switch (reason) {
-		case "end_turn":
-		case "pause_turn":
-		case "stop_sequence":
-			return { stopReason: "stop" };
-		case "max_tokens":
-		case "model_context_window_exceeded":
-			return { stopReason: "length" };
-		case "tool_use":
-			return { stopReason: "toolUse" };
-		case "refusal":
-			return { stopReason: "error", errorMessage: "The model refused to complete the request" };
-		case "sensitive":
-			return { stopReason: "error", errorMessage: "Provider stopped with: sensitive" };
-		default:
-			return { stopReason: "error", errorMessage: `Unhandled Claude Code stop reason: ${reason ?? "missing"}` };
-	}
-}
-
-/** A tool call's arguments from the JSON that came so far; `before` while that is no whole object. */
-function parsedArguments(json: string, before: ToolCall["arguments"]): ToolCall["arguments"] {
-	try {
-		const parsed: unknown = JSON.parse(json);
-		// Parsed JSON that is an object.
-		if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) return parsed as typeof before;
-	} catch {
-		// Cut off in the middle: more is on its way.
-	}
-	return before;
-}
-
-/** What two forms of one answer must agree on. */
-function comparableAnswer(content: AssistantMessage["content"]): string {
-	return JSON.stringify(
-		content.map((block) => {
-			switch (block.type) {
-				case "text":
-					return [block.type, block.text];
-				case "thinking":
-					return [block.type, block.thinking, block.thinkingSignature ?? "", block.redacted === true];
-				default:
-					return [block.type, block.id, block.name, block.arguments];
-			}
-		}),
-	);
 }
 
 /** Builds `answer` from one turn's events. */
@@ -325,7 +277,7 @@ export class StreamTranslator {
 	finish(message: NativeMessage, usage: NativeUsage, systemMessages: SentSystemMessages | undefined): void {
 		const whole = message.content.flatMap((block) => this.#answerBlockOf(block) ?? []);
 		if (this.#answer.content.length === 0) this.#emitWhole(whole);
-		else if (comparableAnswer(this.#answer.content) !== comparableAnswer(whole)) {
+		else if (!isSameAnswer(this.#answer.content, whole)) {
 			throw new Error("Claude Code final response differs from its incremental stream");
 		}
 		if (message.id) this.#answer.responseId = message.id;
@@ -448,5 +400,64 @@ export class StreamTranslator {
 			}
 			this.#endBlock(contentIndex);
 		}
+	}
+}
+
+/** Anthropic's stop `reason` as pi-ai's, with an error's text. */
+function stopReasonOf(reason: string | null | undefined): { stopReason: StopReason; errorMessage?: string } {
+	switch (reason) {
+		case "end_turn":
+		case "pause_turn":
+		case "stop_sequence":
+			return { stopReason: "stop" };
+		case "max_tokens":
+		case "model_context_window_exceeded":
+			return { stopReason: "length" };
+		case "tool_use":
+			return { stopReason: "toolUse" };
+		case "refusal":
+			return { stopReason: "error", errorMessage: "The model refused to complete the request" };
+		case "sensitive":
+			return { stopReason: "error", errorMessage: "Provider stopped with: sensitive" };
+		default:
+			return { stopReason: "error", errorMessage: `Unhandled Claude Code stop reason: ${reason ?? "missing"}` };
+	}
+}
+
+/** A tool call's arguments from the JSON that came so far; `before` while that is no whole object. */
+function parsedArguments(json: string, before: ToolCall["arguments"]): ToolCall["arguments"] {
+	try {
+		const parsed: unknown = JSON.parse(json);
+		// Parsed JSON that is an object.
+		if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) return parsed as typeof before;
+	} catch {
+		// Cut off in the middle: more is on its way.
+	}
+	return before;
+}
+
+/** Whether two forms of one answer say, think and call the same. */
+function isSameAnswer(streamed: AssistantMessage["content"], whole: AssistantMessage["content"]): boolean {
+	return streamed.length === whole.length && streamed.every((block, index) => isSameBlock(block, whole[index]!));
+}
+
+function isSameBlock(streamed: AnswerBlock, whole: AnswerBlock): boolean {
+	switch (streamed.type) {
+		case "text":
+			return whole.type === "text" && streamed.text === whole.text;
+		case "thinking":
+			return (
+				whole.type === "thinking" &&
+				streamed.thinking === whole.thinking &&
+				(streamed.thinkingSignature ?? "") === (whole.thinkingSignature ?? "") &&
+				(streamed.redacted === true) === (whole.redacted === true)
+			);
+		case "toolCall":
+			return (
+				whole.type === "toolCall" &&
+				streamed.id === whole.id &&
+				streamed.name === whole.name &&
+				isDeepStrictEqual(streamed.arguments, whole.arguments)
+			);
 	}
 }
