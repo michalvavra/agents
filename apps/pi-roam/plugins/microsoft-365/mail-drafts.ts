@@ -12,63 +12,11 @@ import { graphRecord, graphRecords, graphText, httpsLink, recipientAddress, reci
 import { readDraftBody, replaceDraftText, textToHtml } from "./mail-text.ts";
 import { MAIL_QUOTE_CHARS_MAX, MAIL_RECIPIENTS_MAX, MAIL_TEXT_CHARS_MAX } from "./own.ts";
 
-const DRAFT_FIELDS = "id,isDraft,subject,from,replyTo,toRecipients,ccRecipients,bccRecipients,body,webLink";
-const ATTACHMENT_FIELDS = "id,name,size,lastModifiedDateTime";
-const ATTACHMENTS_MAX = 100;
 /** Asks for a mail as it is, nothing taken out: what a person approves is what goes. */
 const WHOLE_HTML = { Prefer: "outlook.allow-unsafe-html" };
 
 /** Drafts through `graph`. */
 export function createMailDrafts(graph: GraphClient) {
-	/** A draft as it stands: what a person is shown, and its HTML. */
-	const readDraft = async (draft: string, named: string | undefined, signal?: AbortSignal) => {
-		const path = graphMessagePath(draft);
-		const { account, body: message } = await runGraphCall(
-			graph,
-			{ method: "GET", path, query: { $select: DRAFT_FIELDS }, headers: WHOLE_HTML, account: named },
-			signal,
-		);
-		if (message.isDraft !== true) throw new Error("This mail is not a draft: it was sent or received already.");
-		const query = { $select: ATTACHMENT_FIELDS, $top: String(ATTACHMENTS_MAX) };
-		const listed = await runGraphCall(graph, { method: "GET", path: `${path}/attachments`, query, account }, signal);
-		if (listed.body["@odata.nextLink"] !== undefined) throw new Error("This draft has too many attachments to show.");
-		const attachments = graphRecords(listed.body.value);
-		const html = graphText(graphRecord(message.body).content);
-		const { text, plain, quote } = readDraftBody(html);
-		const to = recipientAddresses(message.toRecipients);
-		const cc = recipientAddresses(message.ccRecipients);
-		const bcc = recipientAddresses(message.bccRecipients);
-		if (text.length > MAIL_TEXT_CHARS_MAX) {
-			throw new Error(`This mail is too long to show a person whole (${text.length} characters).`);
-		}
-		if (to.length + cc.length + bcc.length > MAIL_RECIPIENTS_MAX) {
-			throw new Error(`This mail has more than ${MAIL_RECIPIENTS_MAX} recipients.`);
-		}
-		const from = recipientAddress(message.from) || account;
-		const replyTo = recipientAddresses(message.replyTo);
-		const subject = graphText(message.subject);
-		// These fields in this order: another list is another digest, and every approval still open would be refused.
-		const seen = [from, replyTo, to, cc, bcc, subject, html, attachments];
-		const preview: SendPreview = {
-			draft,
-			account,
-			digest: createHash("sha256").update(JSON.stringify(seen)).digest("hex"),
-			from,
-			replyTo,
-			to,
-			cc,
-			bcc,
-			subject,
-			text,
-			plain,
-			quote: quote.slice(0, MAIL_QUOTE_CHARS_MAX),
-			quoteCut: quote.length > MAIL_QUOTE_CHARS_MAX,
-			attachments: attachments.map(({ name, size }) => ({ name: graphText(name), size: Number(size) || 0 })),
-			link: httpsLink(message.webLink),
-		};
-		return { preview, html };
-	};
-
 	return {
 		/** Saves a new mail in Drafts. */
 		async draftMail(mail: NewDraft, signal?: AbortSignal): Promise<DraftMade> {
@@ -121,7 +69,7 @@ export function createMailDrafts(graph: GraphClient) {
 
 		/** The draft as a person is shown it before it goes. */
 		previewDraft: async (draft: string, account: string | undefined, signal?: AbortSignal): Promise<SendPreview> =>
-			(await readDraft(draft, account, signal)).preview,
+			(await readDraft(graph, draft, account, signal)).preview,
 
 		/**
 		 * Sends the draft a person approved, as they left it; refused when the draft is no longer the one they saw. It
@@ -129,7 +77,7 @@ export function createMailDrafts(graph: GraphClient) {
 		 */
 		async sendApprovedDraft(approved: SendAnswer): Promise<Sent> {
 			const { draft, account, to, cc, bcc, subject, text } = approved;
-			const { preview, html } = await readDraft(draft, account);
+			const { preview, html } = await readDraft(graph, draft, account);
 			if (preview.digest !== approved.digest) {
 				throw new Error("The draft changed after a person approved it. Nothing was sent: ask again.");
 			}
@@ -194,6 +142,59 @@ function htmlBody(content: string) {
 
 function graphRecipients(emails: readonly string[]) {
 	return emails.map((address) => ({ emailAddress: { address } }));
+}
+
+const DRAFT_FIELDS = "id,isDraft,subject,from,replyTo,toRecipients,ccRecipients,bccRecipients,body,webLink";
+const ATTACHMENT_FIELDS = "id,name,size,lastModifiedDateTime";
+const ATTACHMENTS_MAX = 100;
+
+/** A draft as it stands: what a person is shown, and its HTML. */
+async function readDraft(graph: GraphClient, draft: string, named: string | undefined, signal?: AbortSignal) {
+	const path = graphMessagePath(draft);
+	const { account, body: message } = await runGraphCall(
+		graph,
+		{ method: "GET", path, query: { $select: DRAFT_FIELDS }, headers: WHOLE_HTML, account: named },
+		signal,
+	);
+	if (message.isDraft !== true) throw new Error("This mail is not a draft: it was sent or received already.");
+	const query = { $select: ATTACHMENT_FIELDS, $top: String(ATTACHMENTS_MAX) };
+	const listed = await runGraphCall(graph, { method: "GET", path: `${path}/attachments`, query, account }, signal);
+	if (listed.body["@odata.nextLink"] !== undefined) throw new Error("This draft has too many attachments to show.");
+	const attachments = graphRecords(listed.body.value);
+	const html = graphText(graphRecord(message.body).content);
+	const { text, plain, quote } = readDraftBody(html);
+	const to = recipientAddresses(message.toRecipients);
+	const cc = recipientAddresses(message.ccRecipients);
+	const bcc = recipientAddresses(message.bccRecipients);
+	if (text.length > MAIL_TEXT_CHARS_MAX) {
+		throw new Error(`This mail is too long to show a person whole (${text.length} characters).`);
+	}
+	if (to.length + cc.length + bcc.length > MAIL_RECIPIENTS_MAX) {
+		throw new Error(`This mail has more than ${MAIL_RECIPIENTS_MAX} recipients.`);
+	}
+	const from = recipientAddress(message.from) || account;
+	const replyTo = recipientAddresses(message.replyTo);
+	const subject = graphText(message.subject);
+	// These fields in this order: another list is another digest, and every approval still open would be refused.
+	const seen = [from, replyTo, to, cc, bcc, subject, html, attachments];
+	const preview: SendPreview = {
+		draft,
+		account,
+		digest: createHash("sha256").update(JSON.stringify(seen)).digest("hex"),
+		from,
+		replyTo,
+		to,
+		cc,
+		bcc,
+		subject,
+		text,
+		plain,
+		quote: quote.slice(0, MAIL_QUOTE_CHARS_MAX),
+		quoteCut: quote.length > MAIL_QUOTE_CHARS_MAX,
+		attachments: attachments.map(({ name, size }) => ({ name: graphText(name), size: Number(size) || 0 })),
+		link: httpsLink(message.webLink),
+	};
+	return { preview, html };
 }
 
 function isSameList(a: readonly string[], b: readonly string[]): boolean {
