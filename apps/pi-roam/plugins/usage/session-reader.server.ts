@@ -43,41 +43,14 @@ const FOLDERS = `
 type KeptSession = { stamp: string; through: number; answers: Omit<SessionAnswer, "folder" | "covered">[] };
 
 /** A failure to log: what was being read, and why it couldn't be. */
-export type ReadFailure = { readonly reading: string; readonly error: unknown };
+type ReadFailure = { readonly reading: string; readonly error: unknown };
 
 /** One reading of every session. */
-export type SessionReading = {
+type SessionReading = {
 	readonly answers: readonly Omit<SessionAnswer, "covered">[];
 	readonly problems: readonly StatProblem[];
 	readonly failures: readonly ReadFailure[];
 };
-
-/** Whether a file call failed because there is no such file or folder. */
-function isMissing(error: unknown): boolean {
-	// Node's file calls reject with its own errors, which carry a code.
-	return (error as NodeJS.ErrnoException).code === "ENOENT";
-}
-
-/** Its size and time of change; `""` when there is no such file. */
-async function stampOf(path: string): Promise<string> {
-	try {
-		const { size, mtimeMs } = await stat(path);
-		return size === 0 ? "" : `${size}:${mtimeMs}`;
-	} catch (error) {
-		if (isMissing(error)) return "";
-		throw error;
-	}
-}
-
-/**
- * Opens the store at `path` to read; a write on it is refused. A store at rest has no write-ahead log, and SQLite would
- * want to make its files to open it, so it is opened as one that doesn't change.
- */
-export function openStoreReadOnly(path: string, atRest: boolean): DatabaseSync {
-	const url = pathToFileURL(path);
-	if (atRest) url.searchParams.set("immutable", "1");
-	return new DatabaseSync(url, { readOnly: true, timeout: 500 });
-}
 
 /** Reads the sessions of the Pi whose data is in `dataDir`, keeping what it read: a session is read again from there. */
 export class SessionReader {
@@ -155,7 +128,7 @@ export class SessionReader {
 		if (kept.stamp === stamp) return;
 		const read: KeptSession["answers"] = [];
 		let { through } = kept;
-		const store = openStoreReadOnly(path, log === "");
+		const store = openStore(path, log);
 		try {
 			const next = store.prepare(ANSWERS);
 			for (;;) {
@@ -204,7 +177,7 @@ export class SessionReader {
 	/** Every session the server knows, with its folder as the page names it; `""` for one without a location. */
 	async #folders(path: string): Promise<Map<string, string>> {
 		const log = await stampOf(`${path}-wal`);
-		const store = openStoreReadOnly(path, log === "");
+		const store = openStore(path, log);
 		let rows: ReturnType<ReturnType<DatabaseSync["prepare"]>["all"]>;
 		try {
 			rows = store.prepare(FOLDERS).all();
@@ -226,6 +199,46 @@ export class SessionReader {
 		if (folder === this.#home) return "~";
 		return folder.startsWith(`${this.#home}/`) ? `~${folder.slice(this.#home.length)}` : folder;
 	}
+}
+
+/** Whether a file call failed because there is no such file or folder. */
+function isMissing(error: unknown): boolean {
+	// Node's file calls reject with its own errors, which carry a code.
+	return (error as NodeJS.ErrnoException).code === "ENOENT";
+}
+
+/** Its size and time of change; `""` when there is no such file. */
+async function stampOf(path: string): Promise<string> {
+	try {
+		const { size, mtimeMs } = await stat(path);
+		return size === 0 ? "" : `${size}:${mtimeMs}`;
+	} catch (error) {
+		if (isMissing(error)) return "";
+		throw error;
+	}
+}
+
+/** Opens the store at `path` to read, `log` being its write-ahead log's stamp. */
+function openStore(path: string, log: string): DatabaseSync {
+	return log === "" ? openRestingStore(path) : openStoreReadOnly(path);
+}
+
+/** A write is refused; a store in use is waited for. */
+const READ_ONLY = { readOnly: true, timeout: 500 };
+
+/**
+ * Opens a store at rest to read; a write on it is refused. It has no write-ahead log, and SQLite would want to make its
+ * files to open it, so it is opened as one that doesn't change.
+ */
+export function openRestingStore(path: string): DatabaseSync {
+	const url = pathToFileURL(path);
+	url.searchParams.set("immutable", "1");
+	return new DatabaseSync(url, READ_ONLY);
+}
+
+/** Opens a store in use to read; a write on it is refused. */
+export function openStoreReadOnly(path: string): DatabaseSync {
+	return new DatabaseSync(path, READ_ONLY);
 }
 
 /** A figure of a stored entry; one it doesn't have counts nothing. */

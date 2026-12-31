@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, it } from "node:test";
-import { openStoreReadOnly, SessionReader } from "../session-reader.server.ts";
+import { openRestingStore, openStoreReadOnly, SessionReader } from "../session-reader.server.ts";
 
 let data: string;
 const open: DatabaseSync[] = [];
@@ -118,11 +118,11 @@ describe("the session reader", () => {
 		const used = await session("two");
 		open.push(used);
 		answer(used, 1);
-		for (const [name, atRest] of [
-			["one", true],
-			["two", false],
+		for (const [name, openStore] of [
+			["one", openRestingStore],
+			["two", openStoreReadOnly],
 		] as const) {
-			const store = openStoreReadOnly(join(data, "workers", name, "store.sqlite"), atRest);
+			const store = openStore(join(data, "workers", name, "store.sqlite"));
 			open.push(store);
 			assert.throws(() => answer(store, 9), /readonly database/, name);
 		}
