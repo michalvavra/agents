@@ -1,10 +1,9 @@
 // Each connection's accounts, and which of them has a sign-in: one row each, the sign-in's an opaque token of Secrets,
-// never a credential. Both tables are one object's, so what changes an account and its sign-in is one transaction. The
-// rule that holds throughout: since the kind's version 4 no sign-in is kept without its account. One found without is from
-// before accounts had rows, and `adopt` makes its account, once (`sign-in-move.ts`). Server code only; it checks no caller.
+// never a credential. Both tables are one object's, so what changes an account and its sign-in is one transaction. A
+// sign-in is kept only for an account; one found without (version 0.3 had no accounts here) counts for nothing. Server
+// code only; it checks no caller.
 
 import {
-	arr,
 	bool,
 	eq,
 	evolveTable,
@@ -35,7 +34,6 @@ export const AccountSetup = obj({ ...AccountAppFields, redirectUri: str() });
 export type AccountSetup = Static<typeof AccountSetup>;
 
 const AccountKey = obj({ thing: ThingId, email: str() });
-const KeptToken = obj({ thing: ThingId, email: str(), token: str() });
 const Gone = obj({ kind: lit("gone") });
 
 /** The accounts and their sign-ins' tokens. A token answered is no row's any more: the caller removes its secret. */
@@ -46,7 +44,7 @@ export const AccountStore = microsoft365Plugin.local("sign-ins", {
 	members: {
 		accounts: queries(AccountSetup, { ofThing: obj({ thing: ThingId }) }),
 		signIns: queries(obj({ email: str(), token: str() }), { ofThing: obj({ thing: ThingId }) }),
-		/** Adds an account; `token`: of a sign-in left from before (`""`: none). */
+		/** Adds an account; it starts signed out. `token`: of a sign-in left without an account (`""`: none). */
 		add: method(
 			obj({ thing: ThingId, account: AccountSetup }),
 			union([obj({ kind: lit("added"), token: str() }), obj({ kind: lit("exists") }), obj({ kind: lit("full") })]),
@@ -65,10 +63,6 @@ export const AccountStore = microsoft365Plugin.local("sign-ins", {
 		),
 		/** Forgets an account's sign-in, or only `token` if named; answers it (`""`: none). */
 		drop: method(obj({ thing: ThingId, email: str(), token: opt(str()) }), str()),
-		/** The sign-ins without an account, of every connection. */
-		unadopted: method(obj({}), arr(KeptToken)),
-		/** Makes the account of a sign-in without one; not once the sign-in went or its account came. */
-		adopt: method(obj({ thing: ThingId, account: AccountSetup, token: str() }), bool()),
 		/** Everything of a deleted connection. Safe to repeat. */
 		clear: method(obj({ thing: ThingId })),
 	},
@@ -164,22 +158,6 @@ export function serveAccountStore(host: FacetHost<PiRoamPrincipal>): void {
 					if (old === undefined || (token !== undefined && token !== old.token)) return "";
 					tx.delete(signIns, { thing, email });
 					return old.token;
-				}, ctx),
-			unadopted: (_args, ctx) =>
-				self.tx(async (tx) => {
-					const found = [];
-					for await (const { thing, email, token } of tx.rows(signIns, query(SignInTable))) {
-						if ((await tx.get(accounts, { thing, email })) === undefined) found.push({ thing, email, token });
-					}
-					return found;
-				}, ctx),
-			adopt: ({ thing, account, token }, ctx) =>
-				self.tx(async (tx) => {
-					const { email } = account;
-					const kept = await tx.get(signIns, { thing, email });
-					if (kept?.token !== token || (await tx.get(accounts, { thing, email })) !== undefined) return false;
-					tx.put(accounts, { thing, ...account });
-					return true;
 				}, ctx),
 			clear: ({ thing }, ctx) =>
 				self.tx(async (tx) => {

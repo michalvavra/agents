@@ -63,6 +63,7 @@ export function serveConnection(host: FacetHost<PiRoamPrincipal>, connections: C
 				sendDraft: ({ approval }, ctx) => inWords(() => sendApproved(approval, parts().drafts, ctx)),
 				startSignIn: ({ email }) =>
 					inWords(async () => {
+						await connections.cleaned;
 						const { accounts, signIns } = parts();
 						return { url: await signIns.startSignIn(await accounts.accountOf(email)) };
 					}),
@@ -109,23 +110,28 @@ async function inWords<T>(work: () => Promise<T>): Promise<T> {
 /** The connections in use. Outside its life it still serves the calls that are ending, and starts no sign-in. */
 export class ConnectionRegistry {
 	readonly #connections = new Map<ThingId, ConnectionParts>();
-	readonly #moved = Promise.withResolvers<void>();
+	readonly #cleaned = Promise.withResolvers<void>();
 	#isOpen = false;
 
 	/** The parts of connection `thing`, made at its first call. */
 	partsOf(host: ServerRuntime["host"], thing: ThingId): ConnectionParts {
 		const kept = this.#connections.get(thing);
 		if (kept !== undefined) return kept;
-		const made = createConnectionParts(host, thing, this.#moved.promise);
+		const made = createConnectionParts(host, thing);
 		// Its close takes effect at once, and it has no listener yet to wait for.
 		if (!this.#isOpen) void made.signIns.close();
 		this.#connections.set(thing, made);
 		return made;
 	}
 
-	/** The accounts of older versions moved, or as many as can be now: calls stop waiting for them. */
-	settleMove(): void {
-		this.#moved.resolve();
+	/** Settles once lost secrets are removed: a sign-in started before could lose its own, which has no row at first. */
+	get cleaned(): Promise<void> {
+		return this.#cleaned.promise;
+	}
+
+	/** Lost secrets are removed, or as many as can be now: sign-ins stop waiting for it. */
+	settleCleanup(): void {
+		this.#cleaned.resolve();
 	}
 
 	/** Lets sign-ins start: connections made before are made anew. */
@@ -151,10 +157,10 @@ export class ConnectionRegistry {
 /** What serves one connection. */
 type ConnectionParts = ReturnType<typeof createConnectionParts>;
 
-function createConnectionParts(host: ServerRuntime["host"], thing: ThingId, moved: Promise<void>) {
+function createConnectionParts(host: ServerRuntime["host"], thing: ThingId) {
 	const store = secretSignInStore(host, thing);
 	const signIns = createSignInFlow(store);
-	const accounts = createConnectionAccounts(host, thing, signIns, moved);
+	const accounts = createConnectionAccounts(host, thing, signIns);
 	const graph = createGraphClient(accounts, signIns);
 	return {
 		store,

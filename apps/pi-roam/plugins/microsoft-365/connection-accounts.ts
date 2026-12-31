@@ -16,15 +16,13 @@ import { removeSignInSecret } from "./sign-in-store.ts";
 /** Every account and whether it is signed in: what a call picks its account from. */
 export type AccountList = { listAccounts(): Promise<Accounts> };
 
-/** The accounts of connection `thing`; each answer waits until the accounts of older versions moved (`moved`). */
+/** The accounts of connection `thing`. */
 export function createConnectionAccounts(
 	host: ServerRuntime["host"],
 	thing: ThingId,
 	signIns: Pick<SignInFlow, "cancelSignIn">,
-	moved: Promise<void>,
 ) {
 	const accountsNow = async (ctx: Ctx<PiRoamPrincipal>) => {
-		await moved;
 		const store = await ctx.get(AccountStore, {});
 		return (await store.accounts.ofThing.page({ thing }, ACCOUNTS_READ_MAX, ctx)).items;
 	};
@@ -58,7 +56,6 @@ export function createConnectionAccounts(
 				tenant: checkedTenant(typed.tenant),
 				redirectUri: checkedRedirectUri(typed.redirectUri),
 			};
-			await moved;
 			const added = await (await ctx.get(AccountStore, {})).add({ thing, account }, ctx);
 			if (added.kind === "exists") {
 				const message = messages.message("accountExists", account.email);
@@ -76,7 +73,6 @@ export function createConnectionAccounts(
 			const clientId = change.clientId === undefined ? undefined : checkedClientId(change.clientId);
 			const tenant = change.tenant === undefined ? undefined : checkedTenant(change.tenant);
 			const redirectUri = change.redirectUri === undefined ? undefined : checkedRedirectUri(change.redirectUri);
-			await moved;
 			const store = await ctx.get(AccountStore, {});
 			const edited = await store.edit({ thing, email, clientId, tenant, redirectUri }, ctx);
 			if (edited.kind === "gone") throw accountGone(email);
@@ -87,7 +83,6 @@ export function createConnectionAccounts(
 
 		async removeAccount(email: string, ctx: Ctx<PiRoamPrincipal>): Promise<void> {
 			const gone = normalizeEmailAddress(email);
-			await moved;
 			const token = await (await ctx.get(AccountStore, {})).remove({ thing, email: gone }, ctx);
 			await signIns.cancelSignIn(gone);
 			await removeSignInSecret(thing, token, ctx);

@@ -6,7 +6,7 @@ import { serveAccountStore } from "./account-store.ts";
 import { ConnectionRegistry, serveConnection } from "./connection-server.ts";
 import { SendApproval, WriteApproval } from "./contract.ts";
 import { microsoft365Plugin } from "./plugin.ts";
-import { serveSignInMove } from "./sign-in-move.ts";
+import { removeLostSecrets } from "./sign-in-store.ts";
 
 export default defineFacet((host, self) => {
 	serveRequestTypes(self, [WriteApproval, SendApproval]);
@@ -20,6 +20,8 @@ export default defineFacet((host, self) => {
 			() => connections.close(),
 		);
 	});
-	serveSignInMove(host, () => connections.settleMove());
+	contribute(host, microsoft365Plugin.id("lost-secrets"), (cleanup) => {
+		cleanup.onLive((ctx) => removeLostSecrets(ctx).finally(() => connections.settleCleanup()));
+	});
 	serveConnection(host, connections);
 });

@@ -1,10 +1,17 @@
 // The sign-ins, kept in Pi's Secrets under the connection; `account-store.ts` has each one's opaque token. Gone with the
 // account or the connection. Server code only.
 
-import { BACKGROUND_CONTEXT, type Ctx, type PiRoamPrincipal, type ThingId } from "@earendil-works/pi-roam/v1";
-import type { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
+import {
+	BACKGROUND_CONTEXT,
+	type Ctx,
+	type PiRoamPrincipal,
+	reportError,
+	type ThingId,
+} from "@earendil-works/pi-roam/v1";
+import { OneThing, type ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { Secrets, valueUnavailable, withSecret } from "@earendil-works/pi-roam/v1/server/secrets";
 import { AccountStore } from "./account-store.ts";
+import { Microsoft365Kind } from "./contract.ts";
 import { ACCOUNTS_READ_MAX } from "./own.ts";
 
 /** An account's sign-in at Microsoft. Its JSON is what Secrets holds: a field renamed here loses every sign-in kept. */
@@ -91,7 +98,7 @@ export function secretSignInStore(host: ServerRuntime["host"], thing: ThingId): 
 }
 
 /** The sign-in kept as `token`; `undefined` when its secret can't be read any more. A failing vault throws. */
-export async function readKeptSignIn(
+async function readKeptSignIn(
 	thing: ThingId,
 	token: string,
 	ctx: Ctx<PiRoamPrincipal>,
@@ -109,6 +116,24 @@ export async function removeSignInSecret(thing: ThingId, token: string, ctx: Ctx
 	if (token !== "") await (await ctx.get(Secrets, {})).remove({ thing, token }, ctx);
 }
 
+/**
+ * Removes the secrets of the seeded connection that no kept sign-in names: what a stop left between an account's change
+ * and its secret's end. A failure is reported, never in the way: the next start looks again.
+ */
+export async function removeLostSecrets(ctx: Ctx<PiRoamPrincipal>): Promise<void> {
+	try {
+		const { value: thing } = (await ctx.get(OneThing, { kind: Microsoft365Kind.name })).thing;
+		if (thing === "") return;
+		const store = await ctx.get(AccountStore, {});
+		const kept = await store.signIns.ofThing.page({ thing }, ACCOUNTS_READ_MAX, ctx);
+		const tokens = kept.items.map(({ token }) => token);
+		await (await ctx.get(Secrets, {})).keepOnly({ thing, tokens }, ctx);
+	} catch (error) {
+		ctx.abortSignal?.throwIfAborted();
+		reportError("microsoft-365: secrets of ended sign-ins stay for now", error, ctx);
+	}
+}
+
 function encodeSignIn(signIn: MicrosoftSignIn): Uint8Array {
 	return new TextEncoder().encode(JSON.stringify(signIn));
 }
@@ -116,7 +141,7 @@ function encodeSignIn(signIn: MicrosoftSignIn): Uint8Array {
 /** A sign-in out of its secret; `undefined` when it is no JSON of one: damaged, as nothing else writes there. */
 function decodeSignIn(bytes: Uint8Array): MicrosoftSignIn | undefined {
 	try {
-		// `encodeSignIn` wrote it; the fields an account is made of are looked at, so a damaged one makes none.
+		// `encodeSignIn` wrote it; the fields its renewal is asked with are looked at, so a damaged one is none.
 		const signIn = JSON.parse(new TextDecoder().decode(bytes)) as MicrosoftSignIn | null;
 		return typeof signIn?.clientId === "string" && typeof signIn.tenant === "string" ? signIn : undefined;
 	} catch {

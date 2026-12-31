@@ -6,6 +6,7 @@
   `http://localhost:53134/callback`. Accounts there already keep that default.
 - It has to be `http` on `localhost` or `127.0.0.1` with a port from 1024 to 65535. Changing it leaves the account signed
   in, and ends its sign-in still waiting for the browser.
+- Sign-ins of version 0.3 are no longer moved over: after an update straight from 0.3, add the account again and sign in.
 - An update stores the accounts anew: version 0.4 can't read them afterwards.
 
 ## [0.4.2]

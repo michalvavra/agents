@@ -16,7 +16,7 @@ export const APPROVAL_CHARS_MAX = 20_000;
 /** How many accounts one connection has at most. */
 export const ACCOUNTS_MAX = 50;
 
-/** How many accounts are read at once: more than can be added, as a move from an older version adds what it finds. */
+/** How many accounts or sign-ins are read at once: version 0.3 may have left sign-ins beside those of the accounts. */
 export const ACCOUNTS_READ_MAX = 1000;
 
 /**

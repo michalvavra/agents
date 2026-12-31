@@ -34,7 +34,7 @@ import { type AccountSetup, AccountStore } from "../account-store.ts";
 import { type ConfiguredAccount, type Microsoft365Id, Microsoft365Kind } from "../contract.ts";
 import { Microsoft365KindV3, Microsoft365KindV4 } from "../contract-history.ts";
 import server from "../server.ts";
-import { secretSignInStore } from "../sign-in-store.ts";
+import { removeLostSecrets, secretSignInStore } from "../sign-in-store.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const APP = "11111111-2222-4333-8444-555555555555";
@@ -218,14 +218,34 @@ describe("removeAccount", () => {
 		await managing((manage, ctx) => manage.removeAccount({ email: app.email }, ctx));
 		assert.equal(await shown(app.email, (account) => account === undefined), undefined);
 		await t.host.root(async (ctx) => {
-			// A sign-in without its account would make it again at the next start (`sign-in-move.ts`).
-			assert.deepEqual(await (await ctx.get(AccountStore, {})).unadopted({}, ctx), []);
+			const { items } = await (
+				await ctx.get(AccountStore, {})
+			).signIns.ofThing.page({ thing: connection }, 100, ctx);
+			assert.equal(
+				items.some(({ email }) => email === app.email),
+				false,
+			);
 		}, context);
 		await assertSecretGone(token);
 		await managing(async (manage, ctx) => {
 			await manage.removeAccount({ email: app.email }, ctx);
 			await refused(manage.startSignIn({ email: app.email }, ctx), "invalid", "accountGone");
 		});
+	});
+});
+
+describe("removeLostSecrets", () => {
+	it("removes a secret no sign-in names, and leaves those of the accounts", async () => {
+		const app = { email: "kept@example.com", clientId: APP, tenant: "common", redirectUri: "" };
+		await signedIn(app);
+		const lost = await t.host.root(async (ctx) => {
+			const value = new TextEncoder().encode("{}");
+			const token = await (await ctx.get(Secrets, {})).put({ thing: connection, value }, ctx);
+			await removeLostSecrets(ctx);
+			return token;
+		}, context);
+		await assertSecretGone(lost);
+		assert.equal((await secretSignInStore(t.host, connection).read(app.email))?.refreshToken, "r");
 	});
 });
 

@@ -1,5 +1,6 @@
-// The sheet that adds an account or changes how one signs in: its app, and the address the browser comes back to. What is wrong is said at its field, before
-// anything is sent; the server checks again. An account's email is what it is: another one is another account.
+// The sheet that adds an account or changes how one signs in: its app, and the address the browser comes back to. What
+// is wrong is said at its field, before anything is sent; the server checks again. An account's email is what it is:
+// another one is another account.
 
 import { Button, Field, Form, Input, Notice, Stack, Text } from "@earendil-works/elanor-react";
 import {
