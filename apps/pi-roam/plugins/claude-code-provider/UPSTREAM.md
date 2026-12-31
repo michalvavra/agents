@@ -11,7 +11,7 @@ The plugin was rewritten to Pi Roam's style from that commit. No upstream file i
 | The CLI: status, discovery, environment | `claude-cli.ts`, `claude-discovery.ts`, `claude-environment.ts`; starting and ending processes is the repository's `shared/cli-process.ts` |
 | The CLI: processes and their reuse | `claude-process.ts`, `claude-process-pool.ts`, `native-event-queue.ts` |
 | The CLI: errors and results | `turn-outcome.ts`, `claude-billing.ts` |
-| The CLI: the request rewrite | `request-rewrite.ts`, `cache-breakpoints.ts` |
+| The CLI: the request rewrite | `request-rewrite.ts` |
 | The turn relay | `turn-relay.ts`, `anthropic-capture.ts` |
 | The transcript | `replay-frames.ts`, `replay-carrier.ts`, `claude-tools.ts` |
 | The stream | `claude-stream.ts`, `stream-translator.ts` |
