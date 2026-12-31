@@ -1,7 +1,9 @@
 // Calls to Microsoft Graph as a signed-in account. A token is only ever sent to Graph itself: any other address is
 // refused, and a download's redirect elsewhere drops it (`fetch` does across origins).
+// Microsoft takes four calls at a time on a mailbox and refuses the rest with a 429. Calls wait their turn here, and one
+// refused so is made again: Microsoft did nothing with it, so nothing is sent or changed twice.
 
-import { createAccountQueue, retryWhileThrottled } from "./account-queue.ts";
+import { setTimeout as sleep } from "node:timers/promises";
 import type { AccountList } from "./connection-accounts.ts";
 import type { GraphAnswer } from "./contract.ts";
 import { normalizeEmailAddress } from "./email-address.ts";
@@ -116,6 +118,48 @@ export async function runGraphCall(graph: GraphClient, call: GraphCall, signal?:
 /** The path of the mail with id `message`. */
 export function graphMessagePath(message: string): string {
 	return `/me/messages/${encodeURIComponent(message)}`;
+}
+
+const CALLS_AT_ONCE = 3;
+
+/** Runs work for an account once it has a place, in the order asked. */
+export type AccountQueue = <T>(account: string, work: () => Promise<T>) => Promise<T>;
+
+/** A queue of its own, with at most `CALLS_AT_ONCE` side by side for each account. */
+export function createAccountQueue(): AccountQueue {
+	const running = new Map<string, number>();
+	const waiting = new Map<string, (() => void)[]>();
+	return async (account, work) => {
+		const now = running.get(account) ?? 0;
+		if (now < CALLS_AT_ONCE) running.set(account, now + 1);
+		// The one that ends hands its place over.
+		else await new Promise<void>((go) => waiting.set(account, [...(waiting.get(account) ?? []), go]));
+		try {
+			return await work();
+		} finally {
+			const [next, ...rest] = waiting.get(account) ?? [];
+			if (next === undefined) running.set(account, (running.get(account) ?? 1) - 1);
+			else {
+				waiting.set(account, rest);
+				next();
+			}
+		}
+	};
+}
+
+const TRIES_MAX = 4;
+const PAUSE_MS_MAX = 30_000;
+
+/** `send`'s answer, asked again after the pause Microsoft names while it says there are too many calls. */
+export async function retryWhileThrottled(send: () => Promise<Response>, signal?: AbortSignal): Promise<Response> {
+	for (let tried = 1; ; tried++) {
+		const response = await send();
+		if (response.status !== 429 || tried === TRIES_MAX) return response;
+		await response.body?.cancel();
+		const named = Number(response.headers.get("retry-after"));
+		const pause = named > 0 ? named * 1000 : 250 * 2 ** tried;
+		await sleep(Math.min(pause, PAUSE_MS_MAX), undefined, signal === undefined ? {} : { signal });
+	}
 }
 
 async function graphAnswerOf(account: string, response: Response): Promise<GraphAnswer> {
