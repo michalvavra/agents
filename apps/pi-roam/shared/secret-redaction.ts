@@ -50,8 +50,18 @@ export function redactedErrorText(error: unknown): string {
 /** The first `maxChars` of `text`, redacted. */
 export function redactedStart(text: string, maxChars: number): string {
 	// A word cut in two by the window goes: it may be half a secret.
-	const looked = text.length > WINDOW_CHARS ? text.slice(0, WINDOW_CHARS).replace(/\S+$/u, "") : text;
+	const looked = text.length > WINDOW_CHARS ? withoutLastWord(text.slice(0, WINDOW_CHARS)) : text;
 	return redactSecrets(looked).slice(0, maxChars);
+}
+
+const WHITESPACE = /\s/u;
+
+/** `text` up to and with its last whitespace; empty without one. */
+function withoutLastWord(text: string): string {
+	// Not `/\S+$/u`: it tries every start within a long word, which takes seconds for one as long as the window.
+	let end = text.length;
+	while (end > 0 && !WHITESPACE.test(text.charAt(end - 1))) end -= 1;
+	return text.slice(0, end);
 }
 
 /** The last `maxChars` of `text`, redacted. */

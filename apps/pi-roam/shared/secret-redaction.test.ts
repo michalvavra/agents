@@ -74,6 +74,13 @@ it("leaves no half of a secret where a very long text or stream is cut for readi
 	assert.equal(redactedEnd(appendForRedaction("", "short"), 500), "short");
 });
 
+it("drops a word that reaches past what is looked at, and keeps the words before it", () => {
+	const word = "x".repeat(65_536);
+	assert.equal(redactedStart(`${word} rest`, 500), "");
+	assert.equal(redactedStart(`${word}rest`, 500), "");
+	assert.equal(redactedStart(`some words\n${word} rest`, 500), "some words\n");
+});
+
 it("keeps the words Pi's retry logic decides by, with a secret on either side of them", () => {
 	const retried = (errorMessage: string) =>
 		isRetryableAssistantError({ role: "assistant", stopReason: "error", errorMessage } as AssistantMessage);
