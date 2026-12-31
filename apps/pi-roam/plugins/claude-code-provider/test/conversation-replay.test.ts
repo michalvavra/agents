@@ -204,7 +204,7 @@ describe("replayed history", () => {
 		];
 
 		const betaWireName = prepareClaudeTools([beta]).nativeTools[0]!.name;
-		const plan = prepareNativeToolChanges(messages, true)!;
+		const plan = prepareNativeToolChanges(messages)!;
 		assert.deepEqual(prepareReplayFrames(messages)[1]?.message.content, [
 			{ type: "tool_use", id: "tool_1", name: betaWireName, input: {} },
 		]);
@@ -228,26 +228,19 @@ describe("replayed history", () => {
 			{ type: "tool_removal", tool: { type: "tool_reference", name: betaWireName } },
 		]);
 
-		assert.equal(prepareNativeToolChanges(messages, false), undefined);
 		assert.equal(
-			prepareNativeToolChanges(
-				[
-					{ role: "system", content: "base", timestamp: 0 },
-					{ role: "system", content: "late", toolsAdded: [alpha], timestamp: 1 },
-					{ role: "user", content: "go", timestamp: 2 },
-				],
-				true,
-			),
+			prepareNativeToolChanges([
+				{ role: "system", content: "base", timestamp: 0 },
+				{ role: "system", content: "late", toolsAdded: [alpha], timestamp: 1 },
+				{ role: "user", content: "go", timestamp: 2 },
+			]),
 			undefined,
 		);
 		assert.equal(
-			prepareNativeToolChanges(
-				[
-					...messages,
-					{ role: "system", content: "", toolsAdded: [{ ...alpha, description: "changed" }], timestamp: 7 },
-				],
-				true,
-			),
+			prepareNativeToolChanges([
+				...messages,
+				{ role: "system", content: "", toolsAdded: [{ ...alpha, description: "changed" }], timestamp: 7 },
+			]),
 			undefined,
 		);
 	});

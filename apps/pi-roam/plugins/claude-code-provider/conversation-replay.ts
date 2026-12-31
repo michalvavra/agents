@@ -8,6 +8,7 @@
 // answer still says what it said then. Stored in sessions: a new shape is a new version, and every version stays
 // readable (`replayCarrierOf`).
 
+import { isDeepStrictEqual } from "node:util";
 import {
 	type Api,
 	type AssistantMessage,
@@ -27,17 +28,6 @@ import {
 import { type NativeToolDeclaration, nativeToolName, prepareClaudeTools } from "./claude-tools.ts";
 import type { NativeContentBlock, NativeFrame, NativeMessage, WireBlock, WireMessage } from "./native-protocol.ts";
 
-/** The Anthropic beta that takes tool changes in the middle of a conversation. */
-export const NATIVE_TOOL_CHANGES_BETA = "mid-conversation-tool-changes-2026-07-01";
-
-/** Keeps the prompt's section about deferred tools in every request, so the first later tool changes no prefix. */
-const DEFERRED_TOOL_PLACEHOLDER: NativeToolDeclaration = {
-	name: "__pi_deferred_placeholder__",
-	description: "Reserved placeholder. Never available. Never call this.",
-	input_schema: { type: "object", properties: {}, required: [] },
-	defer_loading: true,
-};
-
 /** A system message of Pi's to put back into the request. */
 export type SystemInjection = {
 	/** The assistant message it goes before, counted from 0; `null`: the request's end. */
@@ -46,10 +36,33 @@ export type SystemInjection = {
 };
 
 /** A conversation's tool changes in Anthropic's native form, which keeps the prompt cache. */
-export type NativeToolChanges = {
+type NativeToolChanges = {
 	readonly requestTools: NativeToolDeclaration[];
 	readonly systemInjections: SystemInjection[];
 };
+
+/** The system messages of a request that aren't Pi's, which every later request has at the same places. */
+export type SentSystemMessages = {
+	/** After the first user message. */
+	readonly initial: readonly WireMessage[];
+	/** At the request's end, right before its answer. */
+	readonly preceding: readonly WireMessage[];
+};
+
+/** `messages` as `model` can take them: tool calls paired, other models' answers without what only those models read. */
+export function prepareReplayMessages(messages: readonly Message[], model: Model<Api>): Message[] {
+	let ids: ReadonlyMap<string, string> = new Map();
+	return withPairedToolCalls(messages).map((message) => {
+		if (message.role === "toolResult") {
+			const id = ids.get(message.toolCallId);
+			return id === undefined || id === message.toolCallId ? message : { ...message, toolCallId: id };
+		}
+		if (message.role !== "assistant") return message;
+		const own = message.provider === model.provider && message.api === model.api && message.model === model.id;
+		ids = own ? new Map() : acceptedToolCallIds(message);
+		return own ? message : foreignAnswer(message, ids);
+	});
+}
 
 /** `messages` without failed answers and their results, and with a result for every tool call. */
 function withPairedToolCalls(messages: readonly Message[]): Message[] {
@@ -119,37 +132,21 @@ function foreignAnswer(message: AssistantMessage, ids: ReadonlyMap<string, strin
 	};
 }
 
-/** `messages` as `model` can take them: tool calls paired, other models' answers without what only those models read. */
-export function prepareReplayMessages(messages: readonly Message[], model: Model<Api>): Message[] {
-	let ids: ReadonlyMap<string, string> = new Map();
-	return withPairedToolCalls(messages).map((message) => {
-		if (message.role === "toolResult") {
-			const id = ids.get(message.toolCallId);
-			return id === undefined || id === message.toolCallId ? message : { ...message, toolCallId: id };
-		}
-		if (message.role !== "assistant") return message;
-		const own = message.provider === model.provider && message.api === model.api && message.model === model.id;
-		ids = own ? new Map() : acceptedToolCallIds(message);
-		return own ? message : foreignAnswer(message, ids);
-	});
-}
-
-function textOrImageBlock(block: TextContent | ImageContent): WireBlock {
-	if (block.type === "text") return { type: "text", text: withoutLoneSurrogates(block.text) };
-	return { type: "image", source: { type: "base64", media_type: block.mimeType, data: block.data } };
-}
-
-/** A user message's blocks. Claude Code drops blank text, so one kept here would have no counterpart in its request. */
-function userBlocks(content: string | readonly (TextContent | ImageContent)[]): WireBlock[] {
-	const blocks = typeof content === "string" ? [{ type: "text" as const, text: content }] : content;
-	return blocks.filter((block) => block.type !== "text" || block.text.trim()).map(textOrImageBlock);
-}
-
-/** A tool result's content. Claude Code makes an error's one text without its images, so Pi's must be the same. */
-function toolResultContent({ content, isError }: ToolResultMessage): string | WireBlock[] {
-	if (!isError && content.some(({ type }) => type === "image")) return content.map(textOrImageBlock);
-	const texts = content.flatMap((block) => (block.type === "text" ? [block.text] : []));
-	return withoutLoneSurrogates(texts.join("\n"));
+/** The frames of `messages`, neighbouring user messages and tool results as one. Throws unless the last asks for an answer. */
+export function prepareReplayFrames(messages: readonly Message[]): NativeFrame[] {
+	const frames: NativeFrame[] = [];
+	for (const source of messages) {
+		const message = frameMessageOf(source);
+		if (message === undefined || message.content.length === 0) continue;
+		const previous = frames.at(-1);
+		if (message.role === "user" && previous?.type === "user") previous.message.content.push(...message.content);
+		else frames.push({ type: message.role, message });
+	}
+	if (frames.at(-1)?.type !== "user") {
+		throw new Error("Claude Code history must end in a non-empty user or tool-result message");
+	}
+	for (const frame of frames.slice(0, -1)) if (frame.type === "user") frame.shouldQuery = false;
+	return frames;
 }
 
 /** `message` as the frame that replays it; none for a system message. */
@@ -179,35 +176,61 @@ function frameMessageOf(message: Message): NativeFrame["message"] | undefined {
 	}
 }
 
-/** The frames of `messages`, neighbouring user messages and tool results as one. Throws unless the last asks for an answer. */
-export function prepareReplayFrames(messages: readonly Message[]): NativeFrame[] {
-	const frames: NativeFrame[] = [];
-	for (const source of messages) {
-		const message = frameMessageOf(source);
-		if (message === undefined || message.content.length === 0) continue;
-		const previous = frames.at(-1);
-		if (message.role === "user" && previous?.type === "user") previous.message.content.push(...message.content);
-		else frames.push({ type: message.role, message });
-	}
-	if (frames.at(-1)?.type !== "user") {
-		throw new Error("Claude Code history must end in a non-empty user or tool-result message");
-	}
-	for (const frame of frames.slice(0, -1)) if (frame.type === "user") frame.shouldQuery = false;
-	return frames;
+/** A user message's blocks. Claude Code drops blank text, so one kept here would have no counterpart in its request. */
+function userBlocks(content: string | readonly (TextContent | ImageContent)[]): WireBlock[] {
+	const blocks = typeof content === "string" ? [{ type: "text" as const, text: content }] : content;
+	return blocks.filter((block) => block.type !== "text" || block.text.trim()).map(textOrImageBlock);
 }
 
-/** A later system message of Pi's as Anthropic's blocks: its text, then its tool changes. */
-function systemUpdateBlocks(message: SystemMessage): WireBlock[] {
-	const text = renderSystemMessageUpdate(message);
-	const change = (type: string, { name }: { readonly name: string }): WireBlock => ({
-		type,
-		tool: { type: "tool_reference", name: nativeToolName(name) },
-	});
-	return [
-		...(text ? [{ type: "text", text: withoutLoneSurrogates(text) }] : []),
-		...(message.toolsRemoved ?? []).map((tool) => change("tool_removal", tool)),
-		...(message.toolsAdded ?? []).map((tool) => change("tool_addition", tool)),
-	];
+/** A tool result's content. Claude Code makes an error's one text without its images, so Pi's must be the same. */
+function toolResultContent({ content, isError }: ToolResultMessage): string | WireBlock[] {
+	if (!isError && content.some(({ type }) => type === "image")) return content.map(textOrImageBlock);
+	const texts = content.flatMap((block) => (block.type === "text" ? [block.text] : []));
+	return withoutLoneSurrogates(texts.join("\n"));
+}
+
+function textOrImageBlock(block: TextContent | ImageContent): WireBlock {
+	if (block.type === "text") return { type: "text", text: withoutLoneSurrogates(block.text) };
+	return { type: "image", source: { type: "base64", media_type: block.mimeType, data: block.data } };
+}
+
+/** The Anthropic beta that takes tool changes in the middle of a conversation. */
+export const NATIVE_TOOL_CHANGES_BETA = "mid-conversation-tool-changes-2026-07-01";
+
+/** Keeps the prompt's section about deferred tools in every request, so the first later tool changes no prefix. */
+const DEFERRED_TOOL_PLACEHOLDER: NativeToolDeclaration = {
+	name: "__pi_deferred_placeholder__",
+	description: "Reserved placeholder. Never available. Never call this.",
+	input_schema: { type: "object", properties: {}, required: [] },
+	defer_loading: true,
+};
+
+/**
+ * `messages`' tool changes in Anthropic's native form, for a model that takes it; `undefined` when the conversation
+ * starts without tools, or a tool was declared twice differently.
+ */
+export function prepareNativeToolChanges(messages: readonly Message[]): NativeToolChanges | undefined {
+	// pi-ai's readers take a mutable array and change nothing.
+	const history = [...messages];
+	const initialTools = getInitialSystemMessage(history)?.toolsAdded ?? [];
+	if (initialTools.length === 0 || hasToolRedefinitions(history)) return undefined;
+
+	const initialNames = new Set(initialTools.map(({ name }) => name));
+	const declared = getDeclaredTools(history);
+	const { nativeTools } = prepareClaudeTools(declared);
+	const isInitial = (index: number) => initialNames.has(declared[index]?.name ?? "");
+	const initial = nativeTools.filter((_tool, index) => isInitial(index));
+	const later = nativeTools.filter((_tool, index) => !isInitial(index));
+	return {
+		requestTools: [
+			...initial.slice(0, -1),
+			// The cached prefix ends with the tools the conversation started with.
+			{ ...initial.at(-1), cache_control: { type: "ephemeral", ttl: "1h" } },
+			structuredClone(DEFERRED_TOOL_PLACEHOLDER),
+			...later.map((tool) => ({ ...tool, defer_loading: true })),
+		],
+		systemInjections: systemInjectionsOf(messages),
+	};
 }
 
 /** `messages`' system messages after the first, each before the answer that followed it. */
@@ -232,110 +255,18 @@ function systemInjectionsOf(messages: readonly Message[]): SystemInjection[] {
 	return injections;
 }
 
-/**
- * `messages`' tool changes in Anthropic's native form; `undefined` when the model lacks it (`supported`), the
- * conversation starts without tools, or a tool was declared twice differently.
- */
-export function prepareNativeToolChanges(
-	messages: readonly Message[],
-	supported: boolean,
-): NativeToolChanges | undefined {
-	// pi-ai's readers take a mutable array and change nothing.
-	const history = [...messages];
-	const initialTools = getInitialSystemMessage(history)?.toolsAdded ?? [];
-	if (!supported || initialTools.length === 0 || hasToolRedefinitions(history)) return undefined;
-
-	const initialNames = new Set(initialTools.map(({ name }) => name));
-	const declared = getDeclaredTools(history);
-	const { nativeTools } = prepareClaudeTools(declared);
-	const isInitial = (index: number) => initialNames.has(declared[index]?.name ?? "");
-	const initial = nativeTools.filter((_tool, index) => isInitial(index));
-	const later = nativeTools.filter((_tool, index) => !isInitial(index));
-	return {
-		requestTools: [
-			...initial.slice(0, -1),
-			// The cached prefix ends with the tools the conversation started with.
-			{ ...initial.at(-1), cache_control: { type: "ephemeral", ttl: "1h" } },
-			structuredClone(DEFERRED_TOOL_PLACEHOLDER),
-			...later.map((tool) => ({ ...tool, defer_loading: true })),
-		],
-		systemInjections: systemInjectionsOf(messages),
-	};
-}
-
-/** The diagnostic type the carrier is stored under. */
-const REPLAY_CARRIER_DIAGNOSTIC = "claude-code.native-assistant.v1";
-
-/** What of an answer a person or a tool acts on: a change of it makes the carrier stale. */
-type AnswerProjection = {
-	text: string;
-	toolCalls: { id: string; name: string; input: unknown }[];
-};
-
-type ReplayCarrier = {
-	message: NativeMessage;
-	projection: AnswerProjection;
-	/** The system messages after the first user message, for the same prefix in every request. */
-	initialSystemMessages?: WireMessage[];
-	/** Those right before this answer that aren't Pi's: a new date, a new effort. Not in version 1. */
-	precedingSystemMessages?: WireMessage[];
-};
-
-/** The system messages of a request that aren't Pi's, which every later request has at the same places. */
-export type SentSystemMessages = {
-	/** After the first user message. */
-	readonly initial: readonly WireMessage[];
-	/** At the request's end, right before its answer. */
-	readonly preceding: readonly WireMessage[];
-};
-
-/** `text` without half characters, which Anthropic's API refuses. */
-function withoutLoneSurrogates(text: string): string {
-	return text.replace(/[\uD800-\uDFFF]/gu, "\uFFFD");
-}
-
-function answerProjection(message: AssistantMessage): AnswerProjection {
-	return {
-		text: message.content
-			.map((block) => (block.type === "text" ? block.text : ""))
-			.join("")
-			.trim(),
-		toolCalls: message.content.flatMap((block) =>
-			block.type === "toolCall" ? [{ id: block.id, name: block.name, input: structuredClone(block.arguments) }] : [],
-		),
-	};
-}
-
-/** The diagnostic carrying `native`, the answer Pi stores as `output`, and what its request `sent`, when it is known. */
-export function replayCarrierDiagnostic(
-	native: NativeMessage,
-	output: AssistantMessage,
-	sent: SentSystemMessages | undefined,
-): AssistantMessageDiagnostic {
-	const carrier = {
-		version: 2,
-		message: structuredClone(native),
-		projection: answerProjection(output),
-		...(sent && {
-			initialSystemMessages: structuredClone(sent.initial),
-			precedingSystemMessages: structuredClone(sent.preceding),
-		}),
-	};
-	return {
-		type: REPLAY_CARRIER_DIAGNOSTIC,
-		timestamp: Date.now(),
-		// Parsed JSON and copies of it: a JSON object.
-		details: { carrier } as unknown as JsonObject,
-	};
-}
-
-/** The carrier in `message`'s diagnostics. */
-function replayCarrierOf(message: AssistantMessage): ReplayCarrier | undefined {
-	const stored = message.diagnostics?.find(({ type }) => type === REPLAY_CARRIER_DIAGNOSTIC)?.details?.carrier;
-	// Written by `replayCarrierDiagnostic`, maybe by an older version: what replay reads is checked here.
-	const carrier = stored as (Partial<ReplayCarrier> & { version?: number }) | null | undefined;
-	const isKnown = carrier?.version === 1 || carrier?.version === 2;
-	return isKnown && carrier.message && carrier.projection ? (carrier as ReplayCarrier) : undefined;
+/** A later system message of Pi's as Anthropic's blocks: its text, then its tool changes. */
+function systemUpdateBlocks(message: SystemMessage): WireBlock[] {
+	const text = renderSystemMessageUpdate(message);
+	const change = (type: string, { name }: { readonly name: string }): WireBlock => ({
+		type,
+		tool: { type: "tool_reference", name: nativeToolName(name) },
+	});
+	return [
+		...(text ? [{ type: "text", text: withoutLoneSurrogates(text) }] : []),
+		...(message.toolsRemoved ?? []).map((tool) => change("tool_removal", tool)),
+		...(message.toolsAdded ?? []).map((tool) => change("tool_addition", tool)),
+	];
 }
 
 /** The initial system messages the newest answer that has them carries. */
@@ -369,6 +300,95 @@ export function newestEffortOf(messages: readonly Message[]): string | undefined
 	return isKnown ? newest.providerThinkingLevel : undefined;
 }
 
+/** The diagnostic type the carrier is stored under. */
+const REPLAY_CARRIER_DIAGNOSTIC = "claude-code.native-assistant.v1";
+
+/** What of an answer a person or a tool acts on: a change of it makes the carrier stale. */
+type AnswerProjection = {
+	text: string;
+	toolCalls: { id: string; name: string; input: unknown }[];
+};
+
+type ReplayCarrier = {
+	message: NativeMessage;
+	projection: AnswerProjection;
+	/** The system messages after the first user message, for the same prefix in every request. */
+	initialSystemMessages?: WireMessage[];
+	/** Those right before this answer that aren't Pi's: a new date, a new effort. Not in version 1. */
+	precedingSystemMessages?: WireMessage[];
+};
+
+/** The diagnostic carrying `native`, the answer Pi stores as `output`, and what its request `sent`, when it is known. */
+export function replayCarrierDiagnostic(
+	native: NativeMessage,
+	output: AssistantMessage,
+	sent: SentSystemMessages | undefined,
+): AssistantMessageDiagnostic {
+	const carrier = {
+		version: 2,
+		message: structuredClone(native),
+		projection: answerProjection(output),
+		...(sent && {
+			initialSystemMessages: structuredClone(sent.initial),
+			precedingSystemMessages: structuredClone(sent.preceding),
+		}),
+	};
+	return {
+		type: REPLAY_CARRIER_DIAGNOSTIC,
+		timestamp: Date.now(),
+		// Parsed JSON and copies of it: a JSON object.
+		details: { carrier } as unknown as JsonObject,
+	};
+}
+
+function answerProjection(message: AssistantMessage): AnswerProjection {
+	return {
+		text: visibleText(message),
+		toolCalls: message.content.flatMap((block) =>
+			block.type === "toolCall" ? [{ id: block.id, name: block.name, input: structuredClone(block.arguments) }] : [],
+		),
+	};
+}
+
+function visibleText({ content }: AssistantMessage): string {
+	return content
+		.map((block) => (block.type === "text" ? block.text : ""))
+		.join("")
+		.trim();
+}
+
+/** The carrier in `message`'s diagnostics. */
+function replayCarrierOf(message: AssistantMessage): ReplayCarrier | undefined {
+	const stored = message.diagnostics?.find(({ type }) => type === REPLAY_CARRIER_DIAGNOSTIC)?.details?.carrier;
+	// Written by `replayCarrierDiagnostic`, maybe by an older version: what replay reads is checked here.
+	const carrier = stored as (Partial<ReplayCarrier> & { version?: number }) | null | undefined;
+	const isKnown = carrier?.version === 1 || carrier?.version === 2;
+	return isKnown && carrier.message && carrier.projection ? (carrier as ReplayCarrier) : undefined;
+}
+
+/** The blocks `message` is replayed as: the carried ones while it is unchanged. */
+export function replayedAnswerBlocks(message: AssistantMessage): NativeContentBlock[] {
+	const carrier = replayCarrierOf(message);
+	// Without a carrier (an older session), Pi's signed blocks are the best there is.
+	if (carrier === undefined) return canonicalAnswerBlocks(message.content);
+	if (isUnchanged(message, carrier.projection)) return structuredClone(carrier.message.content);
+	// A changed answer must not bring back thinking signed for the old one.
+	return canonicalAnswerBlocks(message.content.filter(({ type }) => type !== "thinking"));
+}
+
+/** Whether `message` still says and calls what `projection` was made from. */
+function isUnchanged(message: AssistantMessage, projection: AnswerProjection): boolean {
+	if (visibleText(message) !== projection.text) return false;
+	const calls = message.content.filter((block) => block.type === "toolCall");
+	return (
+		calls.length === projection.toolCalls.length &&
+		projection.toolCalls.every(({ id, name, input }, index) => {
+			const call = calls[index]!;
+			return call.id === id && call.name === name && isDeepStrictEqual(call.arguments, input);
+		})
+	);
+}
+
 /** An answer's blocks made from Pi's own form of it. */
 function canonicalAnswerBlocks(content: AssistantMessage["content"]): NativeContentBlock[] {
 	return content.flatMap((block): NativeContentBlock[] => {
@@ -391,14 +411,7 @@ function canonicalAnswerBlocks(content: AssistantMessage["content"]): NativeCont
 	});
 }
 
-/** The blocks `message` is replayed as: the carried ones while it is unchanged. */
-export function replayedAnswerBlocks(message: AssistantMessage): NativeContentBlock[] {
-	const carrier = replayCarrierOf(message);
-	// Without a carrier (an older session), Pi's signed blocks are the best there is.
-	if (carrier === undefined) return canonicalAnswerBlocks(message.content);
-	if (JSON.stringify(answerProjection(message)) === JSON.stringify(carrier.projection)) {
-		return structuredClone(carrier.message.content);
-	}
-	// A changed answer must not bring back thinking signed for the old one.
-	return canonicalAnswerBlocks(message.content.filter(({ type }) => type !== "thinking"));
+/** `text` without half characters, which Anthropic's API refuses. */
+function withoutLoneSurrogates(text: string): string {
+	return text.replace(/[\uD800-\uDFFF]/gu, "\uFFFD");
 }

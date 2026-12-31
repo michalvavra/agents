@@ -290,6 +290,9 @@ describe("the effort of a conversation's answers", () => {
 		say("Another model");
 		callNext();
 		await ask("max", { model });
+		const toolsOf = ({ tools }: AnthropicRequest) => tools.map(({ name }) => name);
+		// Later tool changes have their native form only where the model takes it.
+		assert.deepEqual(requests.map(toolsOf), [["mcp__pi__probe", "__pi_deferred_placeholder__"], ["mcp__pi__probe"]]);
 		// Its own effort is at the top. Claude Code's mark is made the same.
 		assert.deepEqual(requests.at(-1)!.output_config, { effort: "max" });
 		assert.deepEqual(effortsIn(requests.at(-1)!), ["max"]);

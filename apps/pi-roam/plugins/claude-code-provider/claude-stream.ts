@@ -85,7 +85,7 @@ function prepareTurn(
 ): { readonly input: ClaudeTurnInput; readonly piNames: ReadonlyMap<string, string> } {
 	const route = claudeCodeRouteOf(model);
 	const context = { ...source, messages: prepareReplayMessages(source.messages, model) };
-	const changes = prepareNativeToolChanges(context.messages, route.nativeToolChanges);
+	const changes = route.nativeToolChanges ? prepareNativeToolChanges(context.messages) : undefined;
 	// Without native tool changes, the request states the system prompt and tools as they are now.
 	const { messages } = changes === undefined ? collapseSystemMessages(context) : context;
 	const initial = getInitialSystemMessage(messages);
