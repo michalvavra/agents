@@ -23,6 +23,7 @@ import { makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/serv
 import { AgentConversation, AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { ids, owner, type TestServer, testServer, within } from "@earendil-works/pi-roam/v1/testing";
 import type { ConversationView } from "@earendil-works/pi-roam/v1/web";
+import { UNNEEDED_BUILT_INS } from "../../../shared/unneeded-built-ins.ts";
 import { fallbackClaudeModels } from "../claude-models.ts";
 import { ClaudeCodeProviderKind } from "../contract.ts";
 import { ANTHROPIC_MODELS, fakeClaudeCommand, setTestEnvironment, testFolder } from "./claude-fixture.ts";
@@ -60,7 +61,7 @@ async function appliedServer(t: TestContext, answer: AnthropicAnswer = plainAnsw
 	assert.notEqual(redirected, source, "the copy asks the stand-in");
 	await writeFile(copy("claude-process.ts"), redirected);
 
-	const server = await testServer({ plugins: [repository], idleMs: 60_000 }, context);
+	const server = await testServer({ plugins: [repository], leaveOut: UNNEEDED_BUILT_INS, idleMs: 60_000 }, context);
 	t.after(() => server.close(context));
 	/** Makes the worker part of the code applied next start slowly, whatever it does itself. */
 	const slowNextStart = async () => {
