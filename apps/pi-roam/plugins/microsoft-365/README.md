@@ -61,8 +61,7 @@ pnpm run test:page
 
 `server.ts`, `worker.ts` and `web.tsx` only wire things up; each other file's head says what it holds. What a live Pi
 keeps must stay as it is: the kind's versions (`contract-history.ts`), the tables (`account-store.ts`), the sign-ins'
-JSON (`sign-in-store.ts`), the approvals' memos (`write-approval.ts`, `send-approval.ts`) and the draft's digest
-(`mail-drafts.ts`).
+JSON (`sign-in-store.ts`), the approvals' memos (`approval-gates.ts`) and the draft's digest (`mail-drafts.ts`).
 
 ## License
 

@@ -4,7 +4,7 @@ import { obj, opt, type SessionId } from "@earendil-works/pi-roam/v1";
 import { answered, defineTool } from "@earendil-works/pi-roam/v1/worker/harness";
 import { callConnection } from "./connection-call.ts";
 import { Accounts, GraphAnswer, GraphRead, GraphWrite, Microsoft365Id } from "./contract.ts";
-import { approveGraphWrites } from "./write-approval.ts";
+import { approveGraphWrites } from "./approval-gates.ts";
 
 const PATHS =
 	"`path` is under Graph's v1.0 (`/me/messages`), `/beta/…` for beta, or an `@odata.nextLink` as given. " +
