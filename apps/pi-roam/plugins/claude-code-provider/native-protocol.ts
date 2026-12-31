@@ -93,7 +93,12 @@ export type NativeOutputEvent =
 export type WireBlock = Record<string, unknown>;
 
 /** A message of the request Claude Code sends to Anthropic. */
-export type WireMessage = { role?: string; content?: unknown };
+export type WireMessage = {
+	role?: string;
+	content?: unknown;
+	/** On a system message: the effort of the answers from here on, over the request's own. */
+	output_config?: { effort?: string };
+};
 
 /** Whether `value` is a content block, not a bare string or nothing. */
 export function isWireBlock(value: unknown): value is WireBlock {

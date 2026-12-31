@@ -22,8 +22,8 @@ import type {
 	NativeResult,
 	NativeUsage,
 } from "./native-protocol.ts";
-import type { SystemInjection } from "./replay-frames.ts";
-import { capturedSystemMessages, rewriteTurnRequest } from "./request-rewrite.ts";
+import type { SentSystemMessages } from "./replay-carrier.ts";
+import { type RewrittenRequest, rewriteTurnRequest, type TurnRequestHistory } from "./request-rewrite.ts";
 import { type FinishedTurn, type RelayedAnswer, turnOutcomeOf } from "./turn-outcome.ts";
 import { ClaudeTurnRelay, type RelayTurn } from "./turn-relay.ts";
 
@@ -42,13 +42,11 @@ const DEFAULT_TIMEOUT_MS = 180_000;
 const ANTHROPIC_URL = "https://api.anthropic.com";
 
 /** One request of Pi's. */
-export type ClaudeTurnInput = {
+export type ClaudeTurnInput = TurnRequestHistory & {
 	/** The route Claude Code takes with `--model`. */
 	readonly model: string;
 	/** The working directory the model is told, and Pi's tools work in; this process's by default. */
 	readonly cwd?: string;
-	/** The whole conversation, its last frame the one to answer. */
-	readonly frames: readonly NativeFrame[];
 	readonly systemPrompt: string;
 	readonly manifest: readonly ClaudeToolManifest[];
 	/** Fields of the request Claude Code has no option for: its tools and thinking. */
@@ -60,8 +58,6 @@ export type ClaudeTurnInput = {
 	readonly env?: ClaudeEnvironment;
 	/** Instead of Anthropic's API; a test's on loopback. */
 	readonly upstreamUrl?: string;
-	readonly initialSystemMessages?: readonly unknown[];
-	readonly systemInjections?: readonly SystemInjection[];
 	/** Anthropic betas the request needs. */
 	readonly betas?: readonly string[];
 	readonly onEvent?: (event: AnthropicStreamEvent) => void;
@@ -79,7 +75,10 @@ export type ClaudeTurnOutput = {
 		readonly blockedRequests: number;
 		readonly requestId?: string;
 	};
-	readonly initialSystemMessages?: readonly unknown[];
+	/** Stored with the answer: the next request repeats them. None when no request came through the relay. */
+	readonly systemMessages?: SentSystemMessages;
+	/** The effort the answer was given at. */
+	readonly effort?: string;
 	/** The plan's limits as this turn left them. */
 	readonly rateLimit?: ClaudeRateLimit;
 };
@@ -334,10 +333,13 @@ export class ClaudeProcess {
 			if (event.type === "message_stop") sawMessageStop = true;
 			input.onEvent?.(event);
 		};
+		let sent: RewrittenRequest | undefined;
 		const turn = this.#relay.beginTurn({
 			onEvent: deliver,
-			rewrite: (body) => rewriteTurnRequest(body, input),
-			betas: input.betas,
+			rewrite: (body) => {
+				sent = rewriteTurnRequest(body, input);
+				return { body: sent.body, betas: [...(input.betas ?? []), ...sent.betas] };
+			},
 		});
 		this.#turn = turn;
 		const abort = () => this.#stop();
@@ -366,7 +368,8 @@ export class ClaudeProcess {
 					blockedRequests: turn.denied,
 					...(turn.requestId === undefined ? {} : { requestId: turn.requestId }),
 				},
-				initialSystemMessages: input.initialSystemMessages ?? capturedSystemMessages(turn.receivedBody),
+				systemMessages: sent?.systemMessages,
+				effort: sent?.effort,
 				rateLimit: ended.rateLimit,
 			};
 		} catch (error) {

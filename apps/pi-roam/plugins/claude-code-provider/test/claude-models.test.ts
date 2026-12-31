@@ -73,6 +73,7 @@ describe("Claude Code's model definitions", () => {
 			nativeToolChanges: true,
 			adaptiveThinking: true,
 			disabledThinking: false,
+			effortMarkers: true,
 		});
 		const { claudeCodeRoute: _route, ...bare } = opus;
 		assert.throws(() => claudeCodeRouteOf(bare), /Claude Code has no route for the model claude-opus-5-5/u);

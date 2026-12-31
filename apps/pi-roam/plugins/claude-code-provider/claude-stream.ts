@@ -24,7 +24,7 @@ import type { ClaudeTurnInput } from "./claude-process.ts";
 import type { ClaudeProcessPool } from "./claude-process-pool.ts";
 import { type NativeToolDeclaration, prepareClaudeTools } from "./claude-tools.ts";
 import { CLAUDE_CODE_BASE_URL, CLAUDE_CODE_PROVIDER_ID, CLAUDE_CODE_PROVIDER_NAME } from "./own.ts";
-import { initialSystemMessagesOf } from "./replay-carrier.ts";
+import { initialSystemMessagesOf, newestEffortOf, precedingSystemMessagesOf } from "./replay-carrier.ts";
 import {
 	NATIVE_TOOL_CHANGES_BETA,
 	prepareNativeToolChanges,
@@ -34,6 +34,16 @@ import {
 import { emptyAnswer, StreamTranslator } from "./stream-translator.ts";
 import { describeTurnError } from "./turn-outcome.ts";
 
+/** Lets Anthropic drop thinking whose history changed, as by a compaction, instead of refusing the request. */
+const THINKING_BINDING_BETA = "thinking-binding-controls-2026-08-01";
+
+/** The effort a request on `route` asks for; `undefined`: it doesn't think. */
+function requestedEffort(route: ClaudeCodeRoute, reasoning: SimpleStreamOptions["reasoning"]): string | undefined {
+	if (reasoning) return reasoning === "minimal" ? "low" : reasoning;
+	// Models such as Opus 5.5 refuse `disabled`: the lowest adaptive effort comes closest.
+	return route.disabledThinking ? undefined : "low";
+}
+
 /** The fields of a request on `route` that Claude Code has no option for: its tools, output cap and thinking. */
 export function claudeExtraBody(
 	route: ClaudeCodeRoute,
@@ -41,17 +51,22 @@ export function claudeExtraBody(
 	{ maxTokens, reasoning }: Pick<SimpleStreamOptions, "maxTokens" | "reasoning"> = {},
 ): Record<string, unknown> {
 	const body = { tools, ...(maxTokens === undefined ? {} : { max_tokens: maxTokens }) };
-	if (reasoning) {
-		return {
-			...body,
-			...(route.adaptiveThinking ? { thinking: { type: "adaptive", display: "summarized" } } : {}),
-			output_config: { effort: reasoning === "minimal" ? "low" : reasoning },
-		};
-	}
-	// Models such as Opus 5.5 refuse `disabled`: the lowest adaptive effort comes closest.
-	if (!route.disabledThinking) return { ...body, thinking: { type: "adaptive" }, output_config: { effort: "low" } };
+	const effort = requestedEffort(route, reasoning);
 	// Claude Code's own edits of old thinking are invalid without thinking.
-	return { ...body, thinking: { type: "disabled" }, context_management: { edits: [] } };
+	if (effort === undefined) return { ...body, thinking: { type: "disabled" }, context_management: { edits: [] } };
+	const thinking = {
+		type: "adaptive",
+		...(reasoning ? { display: "summarized" } : {}),
+		...(route.effortMarkers ? { block_binding: { prefix_mismatch_behavior: "drop_block" } } : {}),
+	};
+	return {
+		...body,
+		// A model that takes its effort per message thinks adaptively, whatever Claude Code's row says.
+		...(route.adaptiveThinking || route.effortMarkers || !reasoning ? { thinking } : {}),
+		// Where the request rewrite marks the effort per message, this one is part of the cached prompt: it never changes,
+		// and is the lowest, as an organization may cap the effort.
+		output_config: { effort: route.effortMarkers ? "low" : effort },
+	};
 }
 
 /** Pi's request as a turn of Claude Code's, with the tools' names to translate its answer back. */
@@ -67,6 +82,7 @@ function prepareTurn(
 	const { messages } = changes === undefined ? collapseSystemMessages(context) : context;
 	const initial = getInitialSystemMessage(messages);
 	const nativePrompt = initial === undefined ? "" : getSystemMessageText(initial);
+	const effort = requestedEffort(route, options?.reasoning);
 	const { manifest, nativeTools, piNames } = prepareClaudeTools(getCurrentTools(messages));
 	return {
 		piNames,
@@ -82,7 +98,15 @@ function prepareTurn(
 			env: options?.env,
 			initialSystemMessages: initialSystemMessagesOf(messages),
 			systemInjections: changes?.systemInjections,
-			betas: changes === undefined ? undefined : [NATIVE_TOOL_CHANGES_BETA],
+			precedingSystemMessages: precedingSystemMessagesOf(messages),
+			effort:
+				effort === undefined
+					? undefined
+					: { level: effort, isMarked: route.effortMarkers === true, before: newestEffortOf(messages) },
+			betas: [
+				...(changes === undefined ? [] : [NATIVE_TOOL_CHANGES_BETA]),
+				...(route.effortMarkers && effort !== undefined ? [THINKING_BINDING_BETA] : []),
+			],
 			// A request that wants no cache (a compaction's) is no part of the conversation a warm process continues.
 			sessionId: options?.cacheRetention === "none" ? undefined : options?.sessionId,
 		},
@@ -122,8 +146,8 @@ async function answerTurn(
 		const translator = new StreamTranslator(model, answer, stream, piNames);
 		stream.push({ type: "start", partial: answer });
 		const output = await pool.run({ ...input, onEvent: (event) => translator.translate(event) });
-		translator.finish(output.message, output.usage, output.initialSystemMessages);
-		if (options?.reasoning) answer.providerThinkingLevel = options.reasoning;
+		translator.finish(output.message, output.usage, output.systemMessages);
+		if (output.effort !== undefined) answer.providerThinkingLevel = output.effort;
 		answer.diagnostics = [
 			...(answer.diagnostics ?? []),
 			turnDiagnostic("claude-code.turn-relay", output.relay),

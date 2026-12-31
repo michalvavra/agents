@@ -14,6 +14,8 @@ export const ClaudeCodeRoute = obj({
 	adaptiveThinking: bool(),
 	/** `thinking: { type: "disabled" }` is accepted. */
 	disabledThinking: bool(),
+	/** The effort can change from message to message. Left out by a server from before it was known. */
+	effortMarkers: opt(bool()),
 });
 export type ClaudeCodeRoute = Static<typeof ClaudeCodeRoute>;
 
@@ -166,6 +168,13 @@ function hasNativeToolChanges(model: Model<Api> | undefined): boolean {
 	return compat?.supportsMidConvoToolChanges === true;
 }
 
+/** Whether pi-ai says the effort of `model` is set per message. */
+function hasEffortMarkers(model: Model<Api> | undefined): boolean {
+	// As in `hasNativeToolChanges`.
+	const compat = model?.compat as { readonly supportsMidConvoEffort?: boolean } | undefined;
+	return compat?.supportsMidConvoEffort === true;
+}
+
 /** The definition of `row`'s model. */
 export function claudeModelOfRow(row: ClaudeCatalogRow, anthropic: AnthropicModels): ClaudeCodeModel {
 	const id = canonicalModelId(row);
@@ -178,6 +187,7 @@ export function claudeModelOfRow(row: ClaudeCatalogRow, anthropic: AnthropicMode
 			nativeToolChanges: hasNativeToolChanges(known),
 			adaptiveThinking,
 			disabledThinking: known === undefined ? !adaptiveThinking : known.thinkingLevelMap?.off !== null,
+			effortMarkers: hasEffortMarkers(known),
 		},
 	};
 }

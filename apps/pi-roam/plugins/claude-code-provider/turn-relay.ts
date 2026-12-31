@@ -32,9 +32,8 @@ const ERROR_BODY_BYTES = 65_536;
 /** What a turn does with its one request. */
 export type RelayTurnOptions = {
 	readonly onEvent?: (event: AnthropicStreamEvent) => void;
-	readonly rewrite?: (body: Buffer) => Buffer;
-	/** Anthropic betas added to Claude Code's own. */
-	readonly betas?: readonly string[];
+	/** Claude Code's request `body` as it is to go out, with the betas it needs then. */
+	readonly rewrite?: (body: Buffer) => { readonly body: Buffer; readonly betas: readonly string[] };
 };
 
 /** One turn's request through the relay: what became of it so far. */
@@ -54,8 +53,6 @@ export class RelayTurn {
 	failure: string | undefined;
 	/** The connection to Anthropic failed before any status. */
 	upstreamFailed = false;
-	/** Claude Code's request, before the rewrite. */
-	receivedBody: Buffer | undefined;
 	/** The start of an answer that is no success. */
 	errorBody: Buffer = Buffer.alloc(0);
 
@@ -250,9 +247,9 @@ export class ClaudeTurnRelay {
 		request: http.IncomingMessage,
 		response: http.ServerResponse,
 	): Promise<void> {
-		const { rewrite, betas = [] } = turn.options;
-		turn.receivedBody = await readRequestBody(request);
-		const body = rewrite === undefined ? turn.receivedBody : rewrite(turn.receivedBody);
+		const { rewrite } = turn.options;
+		const received = await readRequestBody(request);
+		const { body, betas } = rewrite === undefined ? { body: received, betas: [] } : rewrite(received);
 		if (turn.finished) return;
 
 		const headers = keptHeaders(request.headers, STRIPPED_REQUEST_HEADERS);

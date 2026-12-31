@@ -127,6 +127,7 @@ describe("the Claude Code provider", () => {
 				nativeToolChanges: true,
 				adaptiveThinking: false,
 				disabledThinking: false,
+				effortMarkers: true,
 			});
 			assert.equal("promptCache" in definition, false, "D1: nothing for Pi to keep warm");
 			assert.equal(await CLAUDE_MODEL_DEFINITIONS.definition(provider, ids.model("none"), ctx), undefined);

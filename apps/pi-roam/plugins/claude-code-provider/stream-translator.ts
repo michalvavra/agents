@@ -12,7 +12,7 @@ import {
 } from "@earendil-works/pi-roam/v1/worker";
 import { piToolName } from "./claude-tools.ts";
 import type { AnthropicStreamEvent, NativeContentBlock, NativeMessage, NativeUsage } from "./native-protocol.ts";
-import { replayCarrierDiagnostic } from "./replay-carrier.ts";
+import { replayCarrierDiagnostic, type SentSystemMessages } from "./replay-carrier.ts";
 
 type AnswerBlock = AssistantMessage["content"][number];
 
@@ -141,7 +141,7 @@ export class StreamTranslator {
 	}
 
 	/** Ends the answer with the whole `message`. Throws when the streamed one differs from it. */
-	finish(message: NativeMessage, usage: NativeUsage, initialSystemMessages: readonly unknown[] | undefined): void {
+	finish(message: NativeMessage, usage: NativeUsage, systemMessages: SentSystemMessages | undefined): void {
 		const whole = message.content.flatMap((block) => this.#answerBlockOf(block) ?? []);
 		if (this.#answer.content.length === 0) this.#emitWhole(whole);
 		else if (comparableAnswer(this.#answer.content) !== comparableAnswer(whole)) {
@@ -152,7 +152,7 @@ export class StreamTranslator {
 		this.#stop(message.stop_reason);
 		this.#answer.diagnostics = [
 			...(this.#answer.diagnostics ?? []),
-			replayCarrierDiagnostic(message, this.#answer, initialSystemMessages),
+			replayCarrierDiagnostic(message, this.#answer, systemMessages),
 		];
 	}
 

@@ -91,7 +91,6 @@ describe("the Claude Code process pool", () => {
 		assert.equal(output.usage.input_tokens, 3);
 		assert.deepEqual(output.relay, { upstreamRequests: 1, blockedRequests: 0, requestId: "req_fake" });
 		// The environment message is Claude Code's own; its reminders are gone.
-		const marker = { cache_control: { type: "ephemeral", ttl: "1h" } };
 		const environment = { role: "system", content: "# Environment" };
 		const date = { role: "system", content: "Today's date is 2026-12-29." };
 		assert.deepEqual(
@@ -106,10 +105,7 @@ describe("the Claude Code process pool", () => {
 				],
 			],
 		);
-		assert.deepEqual(output.initialSystemMessages, [
-			environment,
-			{ role: "system", content: [{ type: "text", text: date.content, ...marker }] },
-		]);
+		assert.deepEqual(output.systemMessages, { initial: [environment], preceding: [date] });
 		assert.equal(events.at(-1), "message_stop");
 		assert.equal(pool.warmCount, 0, "a turn without a session keeps no process");
 	});

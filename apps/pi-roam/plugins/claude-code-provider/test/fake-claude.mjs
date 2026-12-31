@@ -18,6 +18,7 @@
 //   FAKE_TURN           "relay" by default. The others send no request: "direct" prints an answer of its own (a call of
 //                       the first listed tool, or a text), "nativeError" an error of its own, "exit" ends the process,
 //                       "exitLeaving" too, but leaves one it started, which holds the output open
+//   FAKE_DATE           the day its date reminder tells; 2026-12-29 by default
 //   FAKE_RATE_LIMIT     the `rate_limit_info` a turn reports; within the plan by default
 //   FAKE_STALE_RESULT   a stray result after a turn: "foreign" (names another message) or "bare" (names none)
 //   FAKE_PROCESS_LOG    gets a line per started turn process
@@ -109,7 +110,11 @@ function listedToolNames(extraBody) {
 }
 
 const REMINDER = "<system-reminder>\n# userEmail\nThe user's email address is ann@example.com\n</system-reminder>";
-const TODAY = "Today's date is 2026-12-29.";
+const TODAY = `Today's date is ${env.FAKE_DATE ?? "2026-12-29"}.`;
+/** The effort Claude Code gives a conversation by itself, on its environment message. */
+const OWN_EFFORT = { output_config: { effort: "medium" } };
+/** What it adds to one request after tool results, and never again. */
+const HINT = { role: "system", content: "Request every item in this one response." };
 const HOUR = { type: "ephemeral", ttl: "1h" };
 
 /** Adds Claude Code's reminder to `content`: before a message's text, at the end of a tool result's. */
@@ -123,10 +128,10 @@ function withReminder(content) {
 
 /** `messages` with Claude Code's one breakpoint, at their end. */
 function marked(messages) {
-	const { role, content } = messages.at(-1);
+	const { content, ...last } = messages.at(-1);
 	const blocks = typeof content === "string" ? [{ type: "text", text: content }] : content;
 	const end = [...blocks.slice(0, -1), { ...blocks.at(-1), cache_control: HOUR }];
-	return [...messages.slice(0, -1), { role, content: end }];
+	return [...messages.slice(0, -1), { ...last, content: end }];
 }
 
 /** Prints Claude Code's end of a tool call it won't make itself. */
@@ -293,14 +298,14 @@ async function answerTurns() {
 		const isFirst = messages.length === 0;
 		if (shouldQuery === false) {
 			messages.push({ role: "user", content: message.content });
-			if (isFirst) messages.push({ role: "system", content: "# Environment" });
+			if (isFirst) messages.push({ role: "system", content: "# Environment", ...OWN_EFFORT });
 			end({ num_turns: 0 });
 			continue;
 		}
 		turns += 1;
 		// A new conversation has the reminder in its first message, a replayed one in its newest; later ones have none.
 		messages.push({ role: "user", content: turns === 1 ? withReminder(message.content) : message.content });
-		if (isFirst) messages.push({ role: "system", content: `# Environment\n${TODAY}` });
+		if (isFirst) messages.push({ role: "system", content: `# Environment\n${TODAY}`, ...OWN_EFFORT });
 		else if (turns === 1) messages.push({ role: "system", content: TODAY });
 		print({ type: "system", subtype: "status", status: "requesting" });
 
@@ -320,7 +325,8 @@ async function answerTurns() {
 				answer = await answerDirectly(toolNames[0], turns);
 				break;
 			default: {
-				const body = { model: option("--model"), system, messages: marked(messages), ...extraBody, stream: true };
+				const hinted = message.content.at(-1).type === "tool_result" ? [...messages, HINT] : messages;
+				const body = { model: option("--model"), system, messages: marked(hinted), ...extraBody, stream: true };
 				answer = await askThroughRelay(body, turns);
 			}
 		}

@@ -44,13 +44,19 @@ Each process gets an `ANTHROPIC_BASE_URL` on loopback, under a random path. The 
 - forwards one request a turn and refuses others. Claude Code would otherwise ask again after a tool call;
 - captures the answer before Claude Code processes it, with signed thinking, usage and the stop reason. An answer that is whole counts even when Claude Code reports an error after it;
 - rebuilds the request from Pi's history (`request-rewrite.ts`). Claude Code's reminders are dropped. Its copies of images stay, since it may have made them smaller. A request that no longer matches Pi's history fails;
-- keeps the request's prefix the same from turn to turn, so the prompt cache hits: the environment message is the first request's, the date reminder goes to the end, and the conversation has at most two cache breakpoints;
+- keeps the request's prefix the same from turn to turn, so the prompt cache hits: what Pi doesn't have itself is only ever added at the request's end, stored with the answer and repeated at the same place later. That is the environment message, a new date and a new effort. The conversation has at most two cache breakpoints;
+- drops Claude Code's other later reminders. Only before answers stored by an older version they stay, as those were signed after them;
+- marks the effort asked for. Claude Code marks one of its own on the environment message, and a mark outranks the request's own effort. The first request's mark becomes the one asked for; a changed effort is a new mark at the end. Between tool calls the turn keeps its effort, also when a compaction removed the mark. On models that take marks the request's own effort is always `low`, as it is part of the cached prompt. Without thinking no mark is sent, but the stored ones stay stored;
 - puts Pi's later system messages and tool changes where they happened, on models that support it;
 - ends the connection to Anthropic when the turn is cancelled.
 
 ## Replay
 
 An answer's native form is stored in its diagnostics and sent back as it was, because Anthropic checks the signatures of thinking. It is used only while the answer is unchanged and the model is the same.
+
+Version 2 of this carrier also holds the system messages its request ended with. Version 1 doesn't say, and is never rewritten.
+
+A compaction changes what came before an answer that stays. Models that take effort marks are told to drop thinking whose history changed (`block_binding`) instead of refusing the request.
 
 Replayed answers name the model that gave them. Claude Code drops signed thinking it can't attribute to the running model. If a future version changes that, requests carry no thinking in their history, and runs take more, smaller steps.
 

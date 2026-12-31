@@ -1,3 +1,15 @@
+## [0.4.3]
+
+### Fixed
+
+- The thinking level you choose is the one Claude answers with. Until now newer models thought at medium whatever was chosen, because Claude Code marks an effort of its own on the conversation and that mark wins. In an open conversation the fix works from the next message on.
+- A new level in the middle of a conversation keeps the prompt cache, and waits while Claude is still calling tools for the last message.
+- Claude Code's own later reminders no longer change what an earlier request had, so the prompt cache is hit more often. A new date is told once and stays; its other hints are left out.
+
+### Changed
+
+- An answer remembers more about its request. An older version of the plugin can still open the conversation, but Claude may lose the thinking of the answers made since then.
+
 ## [0.4.2]
 
 ### Added

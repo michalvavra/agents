@@ -5,16 +5,41 @@
 
 import { markConversationBreakpoints, markSystemPromptEnd, withoutCacheControl } from "./cache-breakpoints.ts";
 import { isWireBlock, type NativeFrame, type WireMessage } from "./native-protocol.ts";
+import type { SentSystemMessages } from "./replay-carrier.ts";
 import type { SystemInjection } from "./replay-frames.ts";
 
 /** What Pi's side of a turn's request is. */
 export type TurnRequestHistory = {
 	readonly frames: readonly NativeFrame[];
 	/** The system messages after the first user message, as an earlier request of the conversation had them. */
-	readonly initialSystemMessages?: readonly unknown[];
+	readonly initialSystemMessages?: readonly WireMessage[];
+	/** For each answer, the system messages its request ended with; `undefined`: its carrier doesn't say. */
+	readonly precedingSystemMessages?: readonly (readonly WireMessage[] | undefined)[];
 	/** Pi's later system messages; `undefined` when its tool changes aren't sent natively. */
 	readonly systemInjections?: readonly SystemInjection[];
+	/** The effort asked for; `undefined`: no thinking. */
+	readonly effort?: {
+		readonly level: string;
+		/** The model takes it per message. */
+		readonly isMarked: boolean;
+		/** The effort of the answer before, when it is known. */
+		readonly before?: string;
+	};
 };
+
+/** A request as it goes to Anthropic. */
+export type RewrittenRequest = {
+	readonly body: Buffer;
+	/** Anthropic betas it needs beside Claude Code's. */
+	readonly betas: readonly string[];
+	/** What later requests repeat, stored with the answer. */
+	readonly systemMessages: SentSystemMessages;
+	/** The effort of its answer; `undefined` without thinking. */
+	readonly effort: string | undefined;
+};
+
+/** The Anthropic beta that takes an effort on a system message. */
+const EFFORT_MARKERS_BETA = "mid-conversation-output-config-2026-07-01";
 
 /** Whether `block` is Claude Code's note after an image it made smaller, which maps coordinates to the original. */
 function isImageScaleNote(block: unknown): boolean {
@@ -121,53 +146,90 @@ function messageText({ content }: WireMessage): string {
 		.join("");
 }
 
-function leadingSystemText(messages: readonly WireMessage[]): string {
-	return messages.slice(1, leadingSystemEnd(messages)).map(messageText).join("\n");
-}
-
-/**
- * `messages` without later system messages that only repeat the leading ones. Claude Code adds a date reminder after
- * the newest message when it replays a history, and a warm process has none there: kept, the prefix would differ.
- */
-function withoutRepeatedSystemMessages(messages: readonly WireMessage[]): WireMessage[] {
-	const leadingEnd = leadingSystemEnd(messages);
-	const leadingText = leadingSystemText(messages);
-	return messages.filter((message, index) => {
-		if (index < leadingEnd || message.role !== "system") return true;
-		const text = messageText(message);
-		return text === "" || !leadingText.includes(text);
-	});
-}
-
 /** The text of a block that is only Claude Code's date reminder. */
 function dateReminderText(block: unknown): string | undefined {
 	const text = isWireBlock(block) && block.type === "text" && typeof block.text === "string" ? block.text.trim() : "";
 	return /^Today's date is \d{4}-\d{2}-\d{2}\.$/u.test(text) ? text : undefined;
 }
 
-/**
- * `messages` with the newest date reminder at the end and no other after the leading ones. Once the date changes, a warm
- * process keeps the reminder where that turn ended and a fresh one adds it after the newest message. At the end, past
- * the last breakpoint, both have the same prefix and the model still learns the date.
- */
-function withDateReminderAtEnd(messages: readonly WireMessage[]): WireMessage[] {
-	const leadingEnd = leadingSystemEnd(messages);
-	const dates: string[] = [];
-	const output = messages.flatMap((message, index) => {
-		if (index < leadingEnd || message.role !== "system") return [message];
-		const blocks = contentBlocks(message.content);
-		const rest = blocks.filter((block) => dateReminderText(block) === undefined);
-		if (rest.length === blocks.length) return [message];
-		dates.push(...blocks.flatMap((block) => dateReminderText(block) ?? []));
-		return rest.length > 0 ? [{ ...message, content: rest }] : [];
-	});
-	const newest = dates.at(-1);
-	if (newest === undefined || leadingSystemText(messages).includes(newest)) return output;
-	return [...output, { role: "system", content: newest }];
+/** The last date `messages` tell. */
+function lastDateIn(messages: readonly WireMessage[]): string | undefined {
+	return messages
+		.flatMap((message) => messageText(message).match(/Today's date is \d{4}-\d{2}-\d{2}\./gu) ?? [])
+		.at(-1);
 }
 
-/** `messages` with each of `injections` before its assistant message, or at the end. */
-function withSystemInjections(messages: readonly WireMessage[], injections: readonly SystemInjection[]): WireMessage[] {
+/** `message` without an effort; none when it held nothing else. */
+function withoutEffort({ output_config: _effort, ...message }: WireMessage): WireMessage[] {
+	return contentBlocks(message.content).length === 0 ? [] : [message];
+}
+
+/**
+ * The messages after the leading ones without Claude Code's own system messages, and the newest date among those. Some it
+ * keeps where they were, some it sends once or moves (the date): sent on, they would change what comes before an answer.
+ * Before an answer whose carrier doesn't say what was sent there (`preceding`), they stay: it was signed with them.
+ */
+function withoutLaterReminders(
+	messages: readonly WireMessage[],
+	leadingText: string,
+	preceding: NonNullable<TurnRequestHistory["precedingSystemMessages"]>,
+): { readonly messages: WireMessage[]; readonly newestDate: string | undefined } {
+	const output: WireMessage[] = [];
+	let reminders: WireMessage[] = [];
+	let newestDate: string | undefined;
+	let answers = 0;
+	for (const message of messages) {
+		if (message.role === "system") {
+			const blocks = contentBlocks(message.content);
+			const rest = blocks.filter((block) => dateReminderText(block) === undefined);
+			newestDate = blocks.flatMap((block) => dateReminderText(block) ?? []).at(-1) ?? newestDate;
+			const kept = rest.length === blocks.length ? message : { ...message, content: rest };
+			const text = messageText(kept);
+			if (text === "" || !leadingText.includes(text)) reminders.push(...withoutEffort(kept));
+			continue;
+		}
+		if (message.role === "assistant") {
+			if (preceding[answers] === undefined) output.push(...reminders);
+			answers += 1;
+			reminders = [];
+		}
+		output.push(message);
+	}
+	return { messages: output, newestDate };
+}
+
+/** `initial` with `effort` as their only one, in a message of its own where Claude Code marked none. */
+function withInitialEffort(initial: readonly WireMessage[], effort: string): WireMessage[] {
+	const marked = initial.find(({ output_config }) => output_config !== undefined);
+	const others = initial.flatMap((message) =>
+		message === marked ? [{ ...message, output_config: { effort } }] : withoutEffort(message),
+	);
+	return marked === undefined ? [...others, effortMarker(effort)] : others;
+}
+
+function effortMarker(effort: string): WireMessage {
+	return { role: "system", content: [], output_config: { effort } };
+}
+
+/** The effort `messages` mark last. */
+function lastEffortIn(messages: readonly WireMessage[]): string | undefined {
+	return messages.findLast(({ output_config }) => output_config !== undefined)?.output_config?.effort;
+}
+
+/** Whether the frame to answer says something new; one of tool results alone goes on with the turn before it. */
+function hasNewInput(frames: readonly NativeFrame[]): boolean {
+	return frames.at(-1)?.message.content.some((block) => !isWireBlock(block) || block.type !== "tool_result") === true;
+}
+
+/**
+ * `messages` with the system messages of each answer before it: Pi's `injections`, then those sent in its request
+ * (`preceding`). Pi's newest stand at the end.
+ */
+function withSystemMessages(
+	messages: readonly WireMessage[],
+	injections: readonly SystemInjection[],
+	preceding: readonly (readonly WireMessage[])[],
+): WireMessage[] {
 	const placed = Map.groupBy(injections, ({ beforeAssistant }) => beforeAssistant);
 	const take = (at: number | null): WireMessage[] => {
 		const found = placed.get(at) ?? [];
@@ -177,7 +239,10 @@ function withSystemInjections(messages: readonly WireMessage[], injections: read
 	const output: WireMessage[] = [];
 	let answers = 0;
 	for (const message of messages) {
-		if (message.role === "assistant") output.push(...take(answers++));
+		if (message.role === "assistant") {
+			output.push(...take(answers), ...(preceding[answers] ?? []));
+			answers += 1;
+		}
 		output.push(message);
 	}
 	output.push(...take(null));
@@ -185,11 +250,19 @@ function withSystemInjections(messages: readonly WireMessage[], injections: read
 	return output;
 }
 
-/** Claude Code's request `body` with Pi's `history`; see the file's head. */
-export function rewriteTurnRequest(body: Buffer, history: TurnRequestHistory): Buffer {
-	const { frames, initialSystemMessages = [], systemInjections } = history;
+/**
+ * Claude Code's request `body` with Pi's `history`; see the file's head. What isn't Pi's is only ever added at the end,
+ * and stays there in later requests: Anthropic drops thinking once anything before it changed. An effort marked on a
+ * message outranks the request's own, and Claude Code marks one of its own choice.
+ */
+export function rewriteTurnRequest(body: Buffer, history: TurnRequestHistory): RewrittenRequest {
+	const { frames, initialSystemMessages, precedingSystemMessages = [], systemInjections, effort } = history;
 	// Claude Code's own request; its messages are checked against Pi's history below.
-	const payload = JSON.parse(body.toString("utf8")) as { messages?: WireMessage[]; system?: unknown };
+	const payload = JSON.parse(body.toString("utf8")) as {
+		messages?: WireMessage[];
+		system?: unknown;
+		output_config?: { effort?: string };
+	};
 	const received = payload.messages ?? [];
 	// A prompt that looks like a slash command ("/tmp/x.jpg ...") arrives as a plain string.
 	const first = received[0];
@@ -197,36 +270,52 @@ export function rewriteTurnRequest(body: Buffer, history: TurnRequestHistory): B
 		throw new Error("Claude Code request is missing its initial user message");
 	}
 	restoreUserContent(received, frames);
-	if (initialSystemMessages.length > 0) {
-		// The system messages an earlier request of this conversation had, as they were captured from it.
-		const captured = structuredClone(initialSystemMessages) as WireMessage[];
-		received.splice(1, leadingSystemEnd(received) - 1, ...captured);
+	const leadingEnd = leadingSystemEnd(received);
+	const own = received.slice(1, leadingEnd);
+	const earlier = initialSystemMessages ?? own;
+	const isMarked = effort !== undefined && (effort.isMarked || [...earlier, ...received].some(hasEffort));
+	// Between tool calls the turn keeps its effort: a new one waits for the next message. It is still marked when the
+	// history lost it (a compaction), or when another model began the turn.
+	const kept = hasNewInput(frames) ? undefined : effort?.before;
+	const level = isMarked ? (kept ?? effort.level) : undefined;
+	const initial =
+		initialSystemMessages ?? (level === undefined ? own.flatMap(withoutEffort) : withInitialEffort(own, level));
+
+	const sentBefore = precedingSystemMessages.flatMap((sent) => sent ?? []);
+	const later = withoutLaterReminders(
+		received.slice(leadingEnd),
+		initial.map(messageText).join("\n"),
+		precedingSystemMessages,
+	);
+	const preceding: WireMessage[] = [];
+	if (later.newestDate !== undefined && later.newestDate !== lastDateIn([...initial, ...sentBefore])) {
+		preceding.push({ role: "system", content: later.newestDate });
 	}
-	let messages = withDateReminderAtEnd(withoutRepeatedSystemMessages(received));
-	if (systemInjections !== undefined) {
-		messages = withSystemInjections(messages, systemInjections);
-		markSystemPromptEnd(payload.system);
+	if (level !== undefined && level !== lastEffortIn([...initial, ...sentBefore])) {
+		preceding.push(effortMarker(level));
 	}
-	if (initialSystemMessages.length > 0 || systemInjections !== undefined) markConversationBreakpoints(messages);
-	return Buffer.from(JSON.stringify({ ...payload, messages }));
+
+	// Without thinking no effort may be marked. The conversation keeps its marks for when it thinks again.
+	const sendable = (sent: readonly WireMessage[]) =>
+		structuredClone(effort === undefined ? sent.flatMap(withoutEffort) : [...sent]);
+	const messages = [
+		...withSystemMessages(
+			[first, ...sendable(initial), ...later.messages],
+			systemInjections ?? [],
+			precedingSystemMessages.map((sent) => sendable(sent ?? [])),
+		),
+		...structuredClone(preceding),
+	];
+	if (systemInjections !== undefined) markSystemPromptEnd(payload.system);
+	if (initialSystemMessages !== undefined || systemInjections !== undefined) markConversationBreakpoints(messages);
+	return {
+		body: Buffer.from(JSON.stringify({ ...payload, messages })),
+		betas: messages.some(hasEffort) ? [EFFORT_MARKERS_BETA] : [],
+		systemMessages: { initial, preceding },
+		effort: effort && (lastEffortIn(messages) ?? payload.output_config?.effort),
+	};
 }
 
-/**
- * The system messages Claude Code put after the first user message of its request `body`, for the conversation's later
- * requests. The replay of an older session has its date reminder at the end instead: it is taken from there.
- */
-export function capturedSystemMessages(body: Buffer | undefined): unknown[] | undefined {
-	if (body === undefined) return undefined;
-	let messages: WireMessage[] | undefined;
-	try {
-		// Claude Code's own request, the one `rewriteTurnRequest` read.
-		messages = (JSON.parse(body.toString("utf8")) as { messages?: WireMessage[] }).messages;
-	} catch {
-		return undefined;
-	}
-	if (messages?.[0]?.role !== "user") return undefined;
-	const leadingEnd = leadingSystemEnd(messages);
-	const trailingStart = messages.findLastIndex(({ role }) => role !== "system") + 1;
-	const systems = [...messages.slice(1, leadingEnd), ...messages.slice(Math.max(leadingEnd, trailingStart))];
-	return systems.length > 0 ? systems : undefined;
+function hasEffort({ output_config }: WireMessage): boolean {
+	return output_config !== undefined;
 }

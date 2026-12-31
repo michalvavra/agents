@@ -66,13 +66,14 @@ describe("the turn relay", () => {
 		const observed: string[] = [];
 		const turn = relay.beginTurn({
 			onEvent: ({ type }) => observed.push(type),
-			rewrite: (body) => Buffer.from(JSON.stringify({ ...JSON.parse(body.toString("utf8")), rewritten: true })),
-			betas: ["native-tools-test"],
+			rewrite: (body) => ({
+				body: Buffer.from(JSON.stringify({ ...JSON.parse(body.toString("utf8")), rewritten: true })),
+				betas: ["native-tools-test"],
+			}),
 		});
 		assert.equal(await ask("{}", { "anthropic-beta": "existing-test" }), 200);
 		assert.equal(await ask("{}"), 400);
 		assert.deepEqual(requests, [{ body: '{"rewritten":true}', beta: "existing-test,native-tools-test" }]);
-		assert.equal(turn.receivedBody?.toString("utf8"), "{}");
 		assert.deepEqual(
 			[turn.used, turn.denied, turn.status, turn.requestId, turn.capture.complete],
 			[true, 1, 200, "req_test", true],

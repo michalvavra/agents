@@ -2,12 +2,12 @@
 // depend on the model.
 
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
-import type { TranscriptContext } from "@earendil-works/pi-ai";
+import { describe, it, type TestContext } from "node:test";
+import type { Api, Model, SimpleStreamOptions, TranscriptContext } from "@earendil-works/pi-ai";
 import { claudeCodeRouteOf, claudeModelOfRow, fallbackClaudeModels } from "../claude-models.ts";
 import { claudeExtraBody, createClaudeStreamProvider, streamClaudeTurn } from "../claude-stream.ts";
 import { ANTHROPIC_MODELS, fakeClaudeCommand, testFolder, testPool } from "./claude-fixture.ts";
-import { type AnthropicRequest, fakeAnthropic, plainAnswer } from "./fake-anthropic.ts";
+import { type AnthropicAnswer, type AnthropicRequest, fakeAnthropic, plainAnswer } from "./fake-anthropic.ts";
 
 const MODELS = new Map(fallbackClaudeModels(ANTHROPIC_MODELS).map((model) => [model.id, model]));
 const OPUS = MODELS.get("claude-opus-5-5")!;
@@ -119,6 +119,217 @@ describe("a streamed turn", () => {
 	});
 });
 
+/** A model that takes its effort per message, and can be asked not to think at all. */
+const THINKS_OR_NOT = claudeModelOfRow(
+	{
+		value: "opus-5",
+		resolvedModel: "claude-opus-5",
+		displayName: "Opus 5",
+		description: "",
+		supportsAdaptiveThinking: true,
+	},
+	ANTHROPIC_MODELS,
+);
+
+type Reasoning = SimpleStreamOptions["reasoning"];
+
+/** The efforts marked in a request, in order. */
+const effortsIn = ({ messages }: AnthropicRequest) => messages.flatMap((each) => each.output_config?.effort ?? []);
+
+/** Fails unless `later` starts with exactly what `earlier` sent, but for cache breakpoints. */
+function assertKeepsPrefix(later: AnthropicRequest, earlier: AnthropicRequest): void {
+	const plain = ({ messages }: AnthropicRequest): unknown[] =>
+		JSON.parse(JSON.stringify(messages, (key, value) => (key === "cache_control" ? undefined : value)));
+	const before = plain(earlier);
+	assert.deepEqual(plain(later).slice(0, before.length), before);
+}
+
+/** A conversation in one session with the fake CLI, asked turn by turn, and the requests it sent. */
+async function conversation(t: TestContext) {
+	const command = await fakeClaudeCommand(await testFolder(t));
+	/** What the next requests get instead of a text. */
+	const upcoming: AnthropicAnswer[] = [];
+	const { url, requests } = await fakeAnthropic(t, (request, turn) =>
+		(upcoming.shift() ?? plainAnswer)(request, turn),
+	);
+	const pool = testPool(t, url);
+	const { messages } = probeContext("probe");
+	const ask = async (
+		reasoning: Reasoning,
+		{ model = OPUS, day = "2026-12-29", signal }: { model?: Model<Api>; day?: string; signal?: AbortSignal } = {},
+	) => {
+		const options = {
+			env: { PI_CLAUDE_CODE_COMMAND: command, FAKE_DATE: day },
+			sessionId: "effort",
+			...(reasoning && { reasoning }),
+			...(signal && { signal }),
+		};
+		// Read back from JSON, as a session's history is.
+		const context = JSON.parse(JSON.stringify({ messages })) as TranscriptContext;
+		const answer = await streamClaudeTurn(pool, model, context, options).result();
+		if (signal === undefined) assert.equal(answer.errorMessage, undefined);
+		messages.push(answer);
+		return answer.providerThinkingLevel;
+	};
+	return {
+		messages,
+		requests,
+		ask,
+		say: (content: string) => messages.push({ role: "user", content, timestamp: 2 }),
+		/** Lets the next answer be a tool call. */
+		callNext: () =>
+			upcoming.push(({ tools }) => ({
+				type: "tool_use",
+				id: `t${requests.length}`,
+				name: tools[0]!.name,
+				input: {},
+			})),
+		/** Lets `stop` end the next turn once its request is out. */
+		stopNext: (stop: AbortController) =>
+			upcoming.push(() => {
+				stop.abort();
+				return undefined;
+			}),
+		/** Gives the call of the last answer its result. */
+		giveResult: () => {
+			const content = [{ type: "text" as const, text: "found" }];
+			const toolCallId = `t${requests.length}`;
+			messages.push({ role: "toolResult", toolCallId, toolName: "probe", content, isError: false, timestamp: 3 });
+		},
+	};
+}
+
+describe("the effort of a conversation's answers", () => {
+	it("is the one asked for, over Claude Code's own, and changes nothing sent before", async (t) => {
+		const { requests, ask, say, callNext, giveResult } = await conversation(t);
+		const levels = [await ask("max")];
+		say("Again");
+		callNext();
+		levels.push(await ask("low"));
+		giveResult();
+		// Between tool calls the turn keeps its effort.
+		levels.push(await ask("high"));
+		say("And now");
+		levels.push(await ask("high", { day: "2026-12-30" }));
+		say("The same day");
+		levels.push(await ask("high", { day: "2026-12-30" }));
+		say("Without thinking");
+		levels.push(await ask(undefined, { day: "2026-12-30" }));
+		assert.deepEqual(levels, ["max", "low", "low", "high", "high", "low"]);
+		assert.deepEqual(requests.map(effortsIn), [
+			["max"],
+			["max", "low"],
+			["max", "low"],
+			["max", "low", "high"],
+			["max", "low", "high"],
+			["max", "low", "high", "low"],
+		]);
+		for (const request of requests) assert.deepEqual(request.output_config, { effort: "low" }, "part of the cache");
+		for (const [index, earlier] of requests.slice(0, -1).entries()) assertKeepsPrefix(requests[index + 1]!, earlier);
+	});
+
+	it("is marked once thinking is turned on, and its marks come back after a turn without", async (t) => {
+		const { requests, ask, say } = await conversation(t);
+		const model = THINKS_OR_NOT;
+		const levels = [await ask(undefined, { model })];
+		say("Think");
+		levels.push(await ask("high", { model }));
+		say("Don't");
+		levels.push(await ask(undefined, { model }));
+		say("Think again");
+		levels.push(await ask("high", { model }));
+		assert.deepEqual(levels, [undefined, "high", undefined, "high"]);
+		// Anthropic refuses an effort on a message without thinking.
+		assert.deepEqual(requests.map(effortsIn), [[], ["high"], [], ["high"]]);
+		assertKeepsPrefix(requests[1]!, requests[0]!);
+		assertKeepsPrefix(requests[3]!, requests[1]!);
+	});
+
+	it("stays the turn's when a compaction between its tool calls removes the mark", async (t) => {
+		const { messages, requests, ask, say, callNext, giveResult } = await conversation(t);
+		await ask("low");
+		say("Think hard");
+		callNext();
+		await ask("max");
+		giveResult();
+		callNext();
+		await ask("max");
+		giveResult();
+		// What is left after Pi's compaction: the system message, a summary, the last call and its result.
+		messages.splice(1, messages.length - 3, { role: "user", content: "Summary", timestamp: 4 });
+		assert.equal(await ask("max"), "max");
+		assert.deepEqual(effortsIn(requests.at(-1)!), ["low", "max"]);
+	});
+
+	it("starts anew when a compaction leaves no answer", async (t) => {
+		const { messages, requests, ask } = await conversation(t);
+		await ask("low");
+		messages.splice(1, messages.length, { role: "user", content: "Summary", timestamp: 4 });
+		assert.equal(await ask("max"), "max");
+		assert.deepEqual(effortsIn(requests.at(-1)!), ["max"]);
+	});
+
+	it("follows a change to a model without marks and back, also between tool calls", async (t) => {
+		const { requests, ask, say, callNext, giveResult } = await conversation(t);
+		const model = MODELS.get("claude-sonnet-5")!;
+		await ask("low");
+		say("Another model");
+		callNext();
+		await ask("max", { model });
+		// Its own effort is at the top. Claude Code's mark is made the same.
+		assert.deepEqual(requests.at(-1)!.output_config, { effort: "max" });
+		assert.deepEqual(effortsIn(requests.at(-1)!), ["max"]);
+		giveResult();
+		assert.equal(await ask("high"), "high");
+		assert.deepEqual(effortsIn(requests.at(-1)!), ["low", "high"]);
+	});
+
+	it("is marked again after a turn that was aborted", async (t) => {
+		const { messages, requests, ask, say, stopNext } = await conversation(t);
+		await ask("low");
+		say("Think");
+		const stop = new AbortController();
+		stopNext(stop);
+		await ask("high", { signal: stop.signal });
+		assert.deepEqual([messages.at(-1), requests.length], [{ ...messages.at(-1), stopReason: "aborted" }, 2]);
+		say("I said think");
+		assert.equal(await ask("high"), "high");
+		assert.deepEqual(effortsIn(requests.at(-1)!), ["low", "high"]);
+		assertKeepsPrefix(requests.at(-1)!, requests[0]!);
+	});
+
+	it("is added at the end of a conversation from before efforts were marked", async (t) => {
+		const command = await fakeClaudeCommand(await testFolder(t));
+		const { url, requests } = await fakeAnthropic(t);
+		const { messages } = probeContext("probe");
+		const environment = { role: "system", content: "# Environment", output_config: { effort: "medium" } };
+		const native = { id: "old", role: "assistant", content: [{ type: "text", text: "old" }] };
+		const carrier = {
+			version: 1,
+			message: native,
+			projection: { text: "old", toolCalls: [] },
+			initialSystemMessages: [environment],
+		};
+		const diagnostics = [{ type: "claude-code.native-assistant.v1", timestamp: 1, details: { carrier } }];
+		const { api, provider, id: model } = OPUS;
+		const old = { role: "assistant", content: native.content, api, provider, model, stopReason: "stop", diagnostics };
+		// As a session's store gives it back.
+		messages.push(old as unknown as (typeof messages)[number], { role: "user", content: "New", timestamp: 2 });
+		const options = { env: { PI_CLAUDE_CODE_COMMAND: command }, reasoning: "high" as const };
+		const answer = await streamClaudeTurn(
+			testPool(t, url),
+			OPUS,
+			{ messages } as TranscriptContext,
+			options,
+		).result();
+		assert.equal(answer.errorMessage, undefined);
+		assert.equal(answer.providerThinkingLevel, "high");
+		const [, first, , , ...added] = requests[0]!.messages;
+		assert.equal(first!.output_config?.effort, "medium", "its thinking was signed after this one");
+		assert.deepEqual(added.at(-1), { role: "system", content: [], output_config: { effort: "high" } });
+	});
+});
+
 describe("the request fields Claude Code has no option for", () => {
 	const routeOf = (id: string) => claudeCodeRouteOf(MODELS.get(id)!);
 
@@ -157,7 +368,7 @@ describe("the request fields Claude Code has no option for", () => {
 		for (const route of routes) {
 			assert.deepEqual(claudeExtraBody(route, []), {
 				tools: [],
-				thinking: { type: "adaptive" },
+				thinking: { type: "adaptive", block_binding: { prefix_mismatch_behavior: "drop_block" } },
 				output_config: { effort: "low" },
 			});
 		}

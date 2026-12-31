@@ -3,9 +3,9 @@
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { NativeFrame } from "../native-protocol.ts";
+import type { NativeFrame, WireMessage as SentMessage } from "../native-protocol.ts";
 import { prepareReplayFrames, type SystemInjection } from "../replay-frames.ts";
-import { capturedSystemMessages, rewriteTurnRequest } from "../request-rewrite.ts";
+import { rewriteTurnRequest } from "../request-rewrite.ts";
 
 type Block = Record<string, unknown>;
 type WireMessage = { role: string; content: unknown };
@@ -31,18 +31,18 @@ function framesFor(messages: WireMessage[]): NativeFrame[] {
 function rewriteBody<T extends object>(
 	body: T,
 	frames: NativeFrame[],
-	initialSystemMessages?: unknown[],
+	initialSystemMessages?: SentMessage[],
 	systemInjections?: readonly SystemInjection[],
 ): T {
 	const history = { frames, initialSystemMessages, systemInjections };
-	return JSON.parse(rewriteTurnRequest(Buffer.from(JSON.stringify(body)), history).toString("utf8"));
+	return JSON.parse(rewriteTurnRequest(Buffer.from(JSON.stringify(body)), history).body.toString("utf8"));
 }
 
 /** The messages of the rewrite of a request of `wire`. */
 function rewrite(
 	wire: WireMessage[],
 	frames: NativeFrame[],
-	initialSystemMessages?: unknown[],
+	initialSystemMessages?: SentMessage[],
 	injections?: readonly SystemInjection[],
 ): WireMessage[] {
 	return rewriteBody({ messages: wire }, frames, initialSystemMessages, injections).messages;
@@ -503,7 +503,8 @@ describe("the request rewrite", () => {
 
 		assert.deepEqual(
 			rewritten.messages.map((message) => message.role),
-			["user", "system", "system", "assistant", "user", "system", "system"],
+			["user", "system", "system", "assistant", "user", "system"],
+			"Claude Code's own reminder at the end is gone",
 		);
 		assert.equal(
 			((rewritten.messages[2]?.content as Array<Record<string, unknown>>)[0] as Record<string, unknown>).type,
@@ -560,11 +561,7 @@ describe("the request rewrite", () => {
 			[],
 		);
 		assert.ok(countMarkers(rewritten) <= 4, `found ${countMarkers(rewritten)} cache_control markers`);
-		const trailing = rewritten.messages.at(-1)!.content as Array<Record<string, unknown>>;
-		assert.deepEqual(
-			trailing.map((block) => block.cache_control),
-			[undefined, undefined],
-		);
+		assert.equal(rewritten.messages.length, 4, "Claude Code's own reminder at the end is gone");
 		assert.deepEqual(
 			(rewritten.messages[3]!.content as Array<Record<string, unknown>>).at(-1)?.cache_control,
 			marker,
@@ -651,15 +648,15 @@ describe("the request rewrite", () => {
 		assert.deepEqual(call.input, { cache_control: "no-store" }, "a tool argument named cache_control is kept");
 	});
 
-	it("captures the environment for later requests, and an older replay's date reminder from the end", () => {
+	it("tells what later requests repeat: the environment, and apart from it what ended this one", () => {
 		const user = { role: "user", content: [text("hi")] };
 		const environment = { role: "system", content: "environment" };
-		const date = { role: "system", content: "date" };
-		const captured = (messages: unknown[]) => capturedSystemMessages(Buffer.from(JSON.stringify({ messages })));
+		const date = { role: "system", content: "Today's date is 2026-12-29." };
 		const answer = { role: "assistant", content: [text("ok")] };
-		assert.deepEqual(captured([user, environment, date]), [environment, date]);
-		assert.deepEqual(captured([user, environment, answer, user, date]), [environment, date]);
-		assert.equal(captured([user, answer, user]), undefined);
-		assert.equal(capturedSystemMessages(Buffer.from("no json")), undefined);
+		const told = (messages: WireMessage[]) =>
+			rewriteTurnRequest(Buffer.from(JSON.stringify({ messages })), { frames: framesFor(messages) }).systemMessages;
+		assert.deepEqual(told([user, environment, date]), { initial: [environment, date], preceding: [] });
+		assert.deepEqual(told([user, environment, answer, user, date]), { initial: [environment], preceding: [date] });
+		assert.deepEqual(told([user, answer, user]), { initial: [], preceding: [] });
 	});
 });

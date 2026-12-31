@@ -5,7 +5,12 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Api, AssistantMessage, Message, Model, Tool } from "@earendil-works/pi-ai";
 import { CLAUDE_TOOL_PREFIX, prepareClaudeTools } from "../claude-tools.ts";
-import { initialSystemMessagesOf, replayCarrierDiagnostic } from "../replay-carrier.ts";
+import {
+	initialSystemMessagesOf,
+	precedingSystemMessagesOf,
+	replayCarrierDiagnostic,
+	replayedAnswerBlocks,
+} from "../replay-carrier.ts";
 import { prepareNativeToolChanges, prepareReplayFrames, prepareReplayMessages } from "../replay-frames.ts";
 
 const usage = {
@@ -139,7 +144,7 @@ describe("replayed history", () => {
 			stop_reason: "end_turn",
 		};
 		const nativeSystems = [{ role: "system", content: [{ type: "text", text: "environment" }] }];
-		assistant.diagnostics = [replayCarrierDiagnostic(native, assistant, nativeSystems)];
+		assistant.diagnostics = [replayCarrierDiagnostic(native, assistant, { initial: nativeSystems, preceding: [] })];
 
 		assert.deepEqual(initialSystemMessagesOf([assistant]), nativeSystems);
 		const original = prepareReplayFrames([
@@ -272,7 +277,7 @@ describe("replayed history", () => {
 				{ type: "text" as const, text: "visible" },
 			],
 		};
-		assistant.diagnostics = [replayCarrierDiagnostic(native, assistant)];
+		assistant.diagnostics = [replayCarrierDiagnostic(native, assistant, undefined)];
 		const messages: Message[] = [
 			{ role: "user", content: "go", timestamp: 0 },
 			assistant,
@@ -491,16 +496,40 @@ describe("replayed history", () => {
 	it("keeps the stored carrier's type, version and shape, which sessions hold", () => {
 		const native = { id: "m1", role: "assistant" as const, content: [{ type: "text" as const, text: "hi" }] };
 		const answer = { role: "assistant", content: [{ type: "text", text: " hi " }] } as AssistantMessage;
-		const { type, details } = replayCarrierDiagnostic(native, answer, ["environment"]);
+		const ENVIRONMENT = { role: "system", content: "environment" };
+		const EFFORT = { role: "system", content: [], output_config: { effort: "high" } };
+		const { type, details } = replayCarrierDiagnostic(native, answer, {
+			initial: [ENVIRONMENT],
+			preceding: [EFFORT],
+		});
 		assert.equal(type, "claude-code.native-assistant.v1");
 		assert.deepEqual(details, {
 			carrier: {
-				version: 1,
+				version: 2,
 				message: native,
 				projection: { text: "hi", toolCalls: [] },
-				initialSystemMessages: ["environment"],
+				initialSystemMessages: [ENVIRONMENT],
+				precedingSystemMessages: [EFFORT],
 			},
 		});
+	});
+
+	it("reads a carrier of version 1, which doesn't say what its request ended with", () => {
+		const environment = { role: "system", content: "environment", output_config: { effort: "medium" } };
+		const message = { id: "m1", role: "assistant", content: [{ type: "text", text: "hi", citations: null }] };
+		const carrier = {
+			version: 1,
+			message,
+			projection: { text: "hi", toolCalls: [] },
+			initialSystemMessages: [environment],
+		};
+		const diagnostics = [{ type: "claude-code.native-assistant.v1", timestamp: 1, details: { carrier } }];
+		const stored = { role: "assistant", content: [{ type: "text", text: "hi" }], diagnostics };
+		// As a session's store gives it back.
+		const answer = stored as unknown as AssistantMessage;
+		assert.deepEqual(replayedAnswerBlocks(answer), message.content);
+		assert.deepEqual(initialSystemMessagesOf([answer]), [environment]);
+		assert.deepEqual(precedingSystemMessagesOf([answer]), [undefined]);
 	});
 
 	it("refuses a history that doesn't end in something to answer", () => {
