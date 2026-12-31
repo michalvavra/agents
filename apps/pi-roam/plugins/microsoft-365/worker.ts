@@ -3,9 +3,8 @@
 import { contribute, defineFacet } from "@earendil-works/pi-roam/v1";
 import { WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
 import { thingTools } from "@earendil-works/pi-roam/v1/worker/harness";
+import { graphTools, mailTools } from "./agent-tools.ts";
 import { Microsoft365Kind } from "./contract.ts";
-import { graphTools } from "./graph-tools.ts";
-import { mailTools } from "./mail-tools.ts";
 import { microsoft365Plugin } from "./plugin.ts";
 
 const INSTRUCTIONS = `Leave \`connection\` out: the nearest one is used.
