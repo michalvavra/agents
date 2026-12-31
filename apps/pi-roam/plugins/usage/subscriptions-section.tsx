@@ -1,20 +1,29 @@
-// Subscriptions: one grid over all providers, so names, bars, percentages, resets and refresh buttons line up.
+// The Subscriptions tab: one grid over all providers, so names, bars, percentages, resets, refresh buttons and the links to
+// the providers' own pages line up.
 
-import { Notice } from "@earendil-works/elanor-react";
-import { useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { Meter, Notice, Tooltip } from "@earendil-works/elanor-react";
+import { OpenInNewIcon, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { BillingLabel } from "./billing-label.tsx";
-import type { UsageReport } from "./contract.ts";
-import { ManageLink } from "./manage-link.tsx";
+import type { UsageReport, UsageWindow } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { QuietNote } from "./quiet-note.tsx";
 import { RefreshButton } from "./refresh-button.tsx";
-import { SubscriptionLimit } from "./subscription-limit.tsx";
 import styles from "./subscriptions-section.module.css";
-import { useLimitResetsText } from "./use-limit-resets-text.ts";
-import { useFreshSubscriptions } from "./use-fresh-figures.ts";
-import { formatCredit, orderLimits } from "./usage-format.ts";
+import {
+	clampPercent,
+	type FigureLine,
+	formatCredit,
+	formatDuration,
+	limitAlarm,
+	limitPace,
+	limitPeriodName,
+	orderLimits,
+} from "./usage-format.ts";
 import type { UsageHeld } from "./usage-hold.ts";
-import { UsageTooltip, type UsageTooltipHandle, useUsageTooltip } from "./usage-tooltip.tsx";
+import { TooltipText, UsageTooltip, type UsageTooltipHandle, useUsageTooltip } from "./usage-tooltip.tsx";
+import { useCurrentMinute } from "./use-current-minute.ts";
+import { useFreshSubscriptions } from "./use-fresh-figures.ts";
+import { useLimitResetsText } from "./use-limit-resets-text.ts";
 
 /** Every subscription with its limits or its credit, read again while it shows. */
 export function SubscriptionsSection({ held }: { readonly held: UsageHeld }) {
@@ -101,5 +110,103 @@ function Subscription({
 				</div>
 			) : null}
 		</section>
+	);
+}
+
+/** Opens `href` in a new tab; `label` is its name and its tooltip. */
+function ManageLink({ href, label }: { readonly href: string; readonly label: string }) {
+	return (
+		<Tooltip.Root>
+			<Tooltip.Trigger
+				render={
+					<a
+						aria-label={label}
+						className={styles.manage}
+						data-usage-manage=""
+						href={href}
+						rel="noopener noreferrer"
+						target="_blank"
+					/>
+				}
+			>
+				<OpenInNewIcon />
+			</Tooltip.Trigger>
+			<Tooltip.Portal>
+				<Tooltip.Positioner>
+					<Tooltip.Popup>
+						<TooltipText lines={[]} title={label} />
+					</Tooltip.Popup>
+				</Tooltip.Positioner>
+			</Tooltip.Portal>
+		</Tooltip.Root>
+	);
+}
+
+/** A row of the subscriptions' grid, its details on hover or focus. */
+function SubscriptionLimit({
+	window,
+	tooltip,
+}: {
+	readonly window: UsageWindow;
+	readonly tooltip: UsageTooltipHandle;
+}) {
+	const { t, locale } = useMessages(messages);
+	const now = useCurrentMinute();
+	const { id, name, resetsAt } = window;
+	const used = clampPercent(window.usedPercent);
+	const percent = `${Math.round(used)}%`;
+	const pace = limitPace(window, now);
+	const alarm = limitAlarm(used, pace);
+	const period = limitPeriodName(window.period, t);
+	const title = `${name} ${period}`;
+	const lines: FigureLine[] = [[t("used"), percent]];
+	if (pace !== undefined) lines.push([t("elapsed"), `${Math.round(pace.elapsed)}%`]);
+	if (resetsAt !== undefined) {
+		const at = new Date(resetsAt).toLocaleString(locale, {
+			weekday: "short",
+			month: "short",
+			day: "numeric",
+			hour: "numeric",
+			minute: "2-digit",
+		});
+		lines.push([t("resets"), at]);
+	}
+	return (
+		<Tooltip.Trigger
+			handle={tooltip}
+			payload={{ title, lines }}
+			render={
+				<div
+					className={styles.limit}
+					data-usage-limit={id}
+					// oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- The focus shows the row's tooltip to a keyboard
+					tabIndex={0}
+				/>
+			}
+		>
+			<span className={styles.limitName}>
+				{name} <span className={styles.period}>{period}</span>
+			</span>
+			<span className={styles.gauge}>
+				<Meter.Root aria-label={title} semantic={alarm} value={used}>
+					<Meter.Track className={styles.track}>
+						<Meter.Indicator />
+					</Meter.Track>
+				</Meter.Root>
+				{pace === undefined ? null : (
+					<span aria-hidden className={styles.elapsed} style={{ insetInlineStart: `${pace.elapsed}%` }} />
+				)}
+			</span>
+			<span className={styles.percent} data-alarm={alarm}>
+				{percent}
+			</span>
+			<span className={styles.reset}>
+				{resetsAt === undefined
+					? null
+					: resetsAt <= now
+						? t("resetDue")
+						: t("resetsIn", formatDuration(resetsAt - now))}
+			</span>
+		</Tooltip.Trigger>
 	);
 }
