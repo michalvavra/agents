@@ -10,7 +10,7 @@ import type { PreferenceRule, PreferenceTier, UsageReport } from "./contract.ts"
 import { limitStanding } from "./limit-groups.ts";
 import { formatCredit, formatDuration, formatShare, limitFullName } from "./usage-format.ts";
 import { messages, type UsageTexts } from "./messages.ts";
-import { familyOfKey, modelFamilyOf } from "./model-families.ts";
+import { familyOfKey, modelFamilyOf } from "./model-names.ts";
 import {
 	type EditPreferences,
 	PREFERENCE_TIERS,

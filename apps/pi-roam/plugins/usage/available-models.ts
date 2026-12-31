@@ -24,7 +24,7 @@ import {
 	usableLimitResets,
 } from "./limit-groups.ts";
 import { isSelectedModel } from "./model-preferences.ts";
-import { matchesModelQuery } from "./model-search.ts";
+import { matchesModelQuery } from "./model-names.ts";
 import { formatCredit } from "./usage-format.ts";
 
 /** How many models of one limit group are listed, so that a long catalog doesn't push out the groups after it. */

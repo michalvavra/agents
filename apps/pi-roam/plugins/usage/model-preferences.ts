@@ -3,7 +3,7 @@
 
 import type { ModelPreferences, PreferenceEdit, PreferenceRule, PreferenceTier, UsageReport } from "./contract.ts";
 import { limitGroupName } from "./limit-groups.ts";
-import { modelFamilyOf } from "./model-families.ts";
+import { modelFamilyOf } from "./model-names.ts";
 
 /** The tiers as the settings show them. */
 export const PREFERENCE_TIERS: readonly PreferenceTier[] = ["use", "ask", "avoid"];

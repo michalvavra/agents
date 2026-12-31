@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { modelFamiliesOf, modelFamilyOf } from "../model-families.ts";
+import { modelFamiliesOf, modelFamilyOf } from "../model-names.ts";
 
 describe("a model's family", () => {
 	it("is its name's first word, whichever provider offers it and however new it is", () => {
