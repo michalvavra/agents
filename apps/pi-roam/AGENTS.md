@@ -61,12 +61,29 @@ Binding for the plugins, `shared/` and their tests, when writing and when review
 ## Commands
 
 - After code changes (not docs), and before every commit: `pnpm -w run check` (full output, no tail). It adds oxlint and oxfmt to this folder's own `check`; `pnpm -w run format` fixes the formatting. Fix all errors, warnings, and infos before committing, except the warnings that a dashed plugin name reads `_` in tool names: the names stay. Does not run tests.
-- If you create or modify a test file, run it and iterate on test or implementation until it passes. One file, from this folder (for a page test, `*.test.tsx`, add `--test-force-exit`):
+- After a code change run the suites it needs ("Tests").
+- If you create or modify a test file, run it and iterate on test or implementation until it passes. One file, from this folder:
   `node --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 plugins/<plugin>/test/<file>`
+  A page test (`.test.tsx`, `.page.ts`): `node scripts/run-page-tests.ts <file>`, with `--test-name-pattern=<pattern>` for some of its cases.
 - Before writing a test read the first page of `../../node_modules/@earendil-works/pi-roam/docs/testing.md`: which kind, and what makes it good and fast.
 - Never run `pnpm run test:live` unless requested by the user: it uses the real CLIs and their quota. Other tests use no real provider APIs, keys, or paid tokens.
 - Never wait with `sleep N` for a command to finish: start it in the background, keep its pid and a log, and wait on the effect, always under a timeout, then read the log. A fixed sleep either wastes the time or wakes too early.
 - For ad-hoc scripts, `write` them to a temp file (e.g. `/tmp`), run, edit if needed, remove when done. Don't embed multi-line scripts in `bash` commands.
+
+## Tests
+
+A test file's ending says which command runs it:
+
+| Ending | Command | What belongs there | When to run it |
+| --- | --- | --- | --- |
+| `.test.ts` | `pnpm test` | Pure rules, `kindServer`, one shared server, a fast fake process | After every change |
+| `.process.ts` | `pnpm run test:process` | Whole servers with workers, applies, restarts, real process trees | A plugin's transport, storage, approvals or server part changed, and before a release |
+| `.test.tsx`, `.page.ts` | `pnpm run test:page` | Components; the whole app | A `.tsx` or `.css` changed |
+| `.live.ts` | `pnpm run test:live` | The real CLIs | Only when the user asks |
+
+- No test may reach the person's home folder. The first import of a `.test.ts`, `.process.ts` or `.page.ts` is `"../../../shared/test-home.ts"` (`"./test-home.ts"` in `shared/`). A `.test.tsx` has the head line `// roam-test: server shared/page-server.ts`.
+- `scripts/check-tests.ts`, part of `check`, fails for a file without that line, and for one beside the tests that no command runs and no other file names.
+- Component tests share a server while nothing is left on it. `// roam-test: keeps no state` in a plugin's `server.ts` allows that: it promises that no page case sees what the server's memory kept from another. A row or file a case leaves costs the next one a new server, so undo it at the case's end where that is one call. `PI_ROAM_KEPT_SERVERS=log` prints why a server wasn't kept; a failure that `PI_ROAM_KEPT_SERVERS=off` cures is a leak between cases.
 
 ## Dependencies
 

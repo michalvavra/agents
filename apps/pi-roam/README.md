@@ -16,11 +16,14 @@ Run `pnpm install` in the repository, then add this folder (`apps/pi-roam`) on P
 In this folder:
 
 ```bash
-pnpm run check       # types, Pi Roam's rules, and a build of every plugin
-pnpm test            # server and unit tests
-pnpm run test:page   # page tests, in Chrome
-pnpm run test:live   # the real Claude Code and Antigravity CLIs, using quota
+pnpm run check         # types, Pi Roam's rules, a build of every plugin, and that every test file has a suite
+pnpm test              # rules and small servers, in seconds: after every change
+pnpm run test:process  # whole servers and real processes: after a change to a plugin's server part, transport, storage or approvals, and before a release
+pnpm run test:page     # page tests, in Chrome: after a change to a .tsx or .css
+pnpm run test:live     # the real Claude Code and Antigravity CLIs, using quota
 ```
+
+A test file's ending says its suite; [AGENTS.md](AGENTS.md#tests) has the table.
 
 - The plugins share one `package.json`. Keep it without `dependencies`: Pi Roam builds a plugin only from packages installed inside this folder, and the workspace installs them at the repository's root.
 - `shared/` holds code that more than one plugin uses. Import it, and other plugins, by relative path.
