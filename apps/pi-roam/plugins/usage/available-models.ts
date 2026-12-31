@@ -27,14 +27,6 @@ import { isSelectedModel } from "./model-preferences.ts";
 import { matchesModelQuery } from "./model-names.ts";
 import { formatCredit } from "./usage-format.ts";
 
-/** How many models of one limit group are listed, so that a long catalog doesn't push out the groups after it. */
-const GROUP_MODELS_MAX = 15;
-/** The same for a search, which is narrow already. */
-const GROUP_MATCHES_MAX = 50;
-
-const OUTSIDE_NOTE =
-	"The query matches models that exist but are outside the person's preferences: ask before using one the person didn't name.";
-
 const FIGURES = {
 	/** What is left of the tightest limit that counts the model, in percent. */
 	percentLeft: opt(num()),
@@ -65,7 +57,7 @@ export const AvailableModel = obj({
 export type AvailableModel = Static<typeof AvailableModel>;
 
 /** Preferred models that can't be used now, for one reason. */
-export const SkippedModels = obj({
+const SkippedModels = obj({
 	limitGroup: str(),
 	billing: BillingKind,
 	state: oneOf("exhausted", "signedOut"),
@@ -75,7 +67,7 @@ export const SkippedModels = obj({
 	models: opt(arr(ModelId)),
 	...FIGURES,
 });
-export type SkippedModels = Static<typeof SkippedModels>;
+type SkippedModels = Static<typeof SkippedModels>;
 
 /** What `available-models` answers. */
 export const AvailableModels = obj({
@@ -137,6 +129,98 @@ export type PlacedModel = {
 	/** Why it stands so. */
 	readonly reason: string;
 };
+
+/** How many models of one limit group are listed, so that a long catalog doesn't push out the groups after it. */
+const GROUP_MODELS_MAX = 15;
+/** The same for a search, which is narrow already. */
+const GROUP_MATCHES_MAX = 50;
+
+const OUTSIDE_NOTE =
+	"The query matches models that exist but are outside the person's preferences: ask before using one the person didn't name.";
+
+/** The models to offer by the person's preferences and what is left; the saved order itself never changes. */
+export function availableModels(input: AvailableModelsInput): AvailableModels {
+	const { reports, query, now } = input;
+	const isSearch = (query ?? "").trim() !== "";
+	const providers = matchingProviders(input);
+	const placed = placedModels(input, providers);
+	const preferred = placed.filter(isPreferred);
+	const outside = placed.filter((each) => !isPreferred(each));
+
+	const omitted: NonNullable<AvailableModels["omitted"]> = [];
+	const listed = (tier: PreferenceTier): AvailableModel[] => {
+		const usable = preferred.flatMap((each) => {
+			const { state } = each.standing;
+			if (each.tier !== tier || state === "exhausted" || !each.provider.signedIn) return [];
+			// Also where the query finds the models of one sign-in alone.
+			const isShared = input.providers.filter(({ kind }) => isReportProvider(each.report, kind)).length > 1;
+			return [availableModel(each, state, isShared)];
+		});
+		const fitting = groupedBy(usable, ({ limitGroup }) => limitGroup).flatMap((group) => {
+			const fits = lowModelsLast(group).slice(0, isSearch ? GROUP_MATCHES_MAX : GROUP_MODELS_MAX);
+			const count = group.length - fits.length;
+			if (count > 0) omitted.push({ limitGroup: group[0].limitGroup, count });
+			return fits;
+		});
+		return [...lowModelsLast(fitting)];
+	};
+	const recommended = listed("use");
+	const askFirst = listed("ask");
+
+	const unusable = preferred.flatMap((each) => {
+		const entry = skippedModel(each);
+		return entry === undefined ? [] : [{ entry, model: each.model.model }];
+	});
+	const idsOf = (each: readonly PlacedModel[]) => new Set(each.map(({ model }) => model.model));
+	const skippedModels = groupedBy(unusable, ({ entry }) => JSON.stringify(entry)).map((same): SkippedModels => {
+		const [{ entry }] = same;
+		// Two sign-ins of one provider have the same models: each counts once.
+		const models = [...new Set(same.map(({ model }) => model))];
+		const isPart = idsOf(preferred.filter(({ limitGroup }) => limitGroup === entry.limitGroup)).size > models.length;
+		return { ...entry, count: models.length, ...(isPart ? { models } : {}) };
+	});
+	const skipped = [...skippedModels, ...signedOutGroups(input)];
+
+	const isOutside = isSearch && recommended.length + askFirst.length === 0 && outside.length > 0;
+	const others = providers.filter(({ kind }) => !reports.some((report) => isReportProvider(report, kind)));
+	const limitResets = [...new Set(preferred.map(({ report }) => report))].flatMap((report) => {
+		const resets = usableLimitResets(report, now);
+		return resets === undefined ? [] : [{ subscription: report.title, resets }];
+	});
+	const notes = [
+		omitted.length > 0 ? "Not every model is listed: pass `query` to find the others." : "",
+		isOutside ? OUTSIDE_NOTE : "",
+	].filter((note) => note !== "");
+	return {
+		recommended,
+		askFirst,
+		skipped,
+		lowBelowPercent: LOW_PERCENT,
+		...(limitResets.length > 0 ? { limitResets } : {}),
+		...(omitted.length > 0 ? { omitted } : {}),
+		...(isOutside
+			? {
+					outsidePreferences: outside
+						.slice(0, GROUP_MATCHES_MAX)
+						.map((each) => ({ ...modelOf(each), why: each.tier === "avoid" ? "avoided" : "notSelected" })),
+				}
+			: {}),
+		...(others.length > 0
+			? { otherProviders: others.map(({ provider, name, models }) => ({ provider, name, models: models.length })) }
+			: {}),
+		...(notes.length > 0 ? { note: notes.join(" ") } : {}),
+	};
+}
+
+/** The models agents may use or ask for, whatever is left of them, by the person's order. */
+export function preferredModels(input: AvailableModelsInput): readonly PlacedModel[] {
+	return placedModels(input, matchingProviders(input)).filter(isPreferred);
+}
+
+/** The sources whose figures decide the answer to `input`: those of the models that may be used or asked for. */
+export function sourcesInQuestion(input: AvailableModelsInput): readonly string[] {
+	return [...new Set(preferredModels(input).map(({ report }) => report.id))];
+}
 
 /** `providers` with only the models `query` finds, by the provider's name, the model's or its id. */
 function matchingProviders({ providers, query }: AvailableModelsInput): readonly SessionProvider[] {
@@ -221,6 +305,16 @@ function standingReason({ missing, ...standing }: LimitStanding, report: UsageRe
 	return parts.filter((part) => part !== "").join(". ");
 }
 
+function whatIsLeft({ state, percentLeft, window, credit }: Omit<LimitStanding, "missing">): string {
+	if (credit !== undefined)
+		return state === "exhausted" ? "No prepaid credit left" : `${formatCredit(credit, "en")} of prepaid credit left`;
+	if (window === undefined) return "What is left of its limits is unknown";
+	const limit = `${window.name}, ${window.period}`;
+	if (state === "exhausted") return `Nothing left of ${limit}`;
+	if (state === "low") return `Only ${percentLeft}% left of ${limit}, so it comes after the others until that resets`;
+	return `${percentLeft}% left of ${limit}`;
+}
+
 /** That the person could bring a used up limit back; `""`: they have no reset for it, or it isn't used up. */
 function resetsNote({ state, window }: Omit<LimitStanding, "missing">, report: UsageReport, now: number): string {
 	const resets = usableLimitResets(report, now);
@@ -233,16 +327,6 @@ function resetsNote({ state, window }: Omit<LimitStanding, "missing">, report: U
 	return `${count}: only the person can use one, so tell them`;
 }
 
-function whatIsLeft({ state, percentLeft, window, credit }: Omit<LimitStanding, "missing">): string {
-	if (credit !== undefined)
-		return state === "exhausted" ? "No prepaid credit left" : `${formatCredit(credit, "en")} of prepaid credit left`;
-	if (window === undefined) return "What is left of its limits is unknown";
-	const limit = `${window.name}, ${window.period}`;
-	if (state === "exhausted") return `Nothing left of ${limit}`;
-	if (state === "low") return `Only ${percentLeft}% left of ${limit}, so it comes after the others until that resets`;
-	return `${percentLeft}% left of ${limit}`;
-}
-
 /** What is wrong with how old `report`'s figures are; `""`: nothing. */
 function stalenessNote(report: UsageReport, now: number): string {
 	const { error, checkedAt } = report;
@@ -253,32 +337,9 @@ function stalenessNote(report: UsageReport, now: number): string {
 	return now - checkedAt >= FRESH_FIGURES_MS ? `New figures didn't come in time: ${old}` : "";
 }
 
-/** What the figures say, as an answer's fields. */
-function figuresOf({ report: { checkedAt }, standing: { percentLeft, window, credit }, reason }: PlacedModel) {
-	return {
-		...(percentLeft === undefined ? {} : { percentLeft }),
-		...(window === undefined ? {} : { limitingWindow: `${window.name}, ${window.period}` }),
-		...(window?.resetsAt === undefined ? {} : { resetsAt: window.resetsAt }),
-		...(credit === undefined ? {} : { credit }),
-		checkedAt,
-		reason,
-	};
-}
-
 /** Whether the person lets agents use `placed`'s model, at least when they ask. */
 function isPreferred({ tier, selected }: PlacedModel): boolean {
 	return tier !== "avoid" && selected;
-}
-
-/** What names `placed`'s model. */
-function modelOf({ provider, model, limitGroup }: PlacedModel) {
-	return {
-		provider: provider.provider,
-		providerName: provider.name,
-		model: model.model,
-		name: model.name,
-		limitGroup,
-	};
 }
 
 /** The entry of a model that can be used; `isShared`: its provider is signed in more than once. */
@@ -297,6 +358,48 @@ function availableModel(placed: PlacedModel, state: AvailableModel["state"], isS
 		// A model without a known price has 0 for both.
 		...(billing === "usage" && input + output > 0 ? { cost: { input, output } } : {}),
 	};
+}
+
+/** What names `placed`'s model. */
+function modelOf({ provider, model, limitGroup }: PlacedModel) {
+	return {
+		provider: provider.provider,
+		providerName: provider.name,
+		model: model.model,
+		name: model.name,
+		limitGroup,
+	};
+}
+
+/** What the figures say, as an answer's fields. */
+function figuresOf({ report: { checkedAt }, standing: { percentLeft, window, credit }, reason }: PlacedModel) {
+	return {
+		...(percentLeft === undefined ? {} : { percentLeft }),
+		...(window === undefined ? {} : { limitingWindow: `${window.name}, ${window.period}` }),
+		...(window?.resetsAt === undefined ? {} : { resetsAt: window.resetsAt }),
+		...(credit === undefined ? {} : { credit }),
+		checkedAt,
+		reason,
+	};
+}
+
+/** The parts of `items` that `keyOf` tells apart, each and all in the order they come. */
+function groupedBy<T>(items: readonly T[], keyOf: (item: T) => string): readonly (readonly [T, ...T[]])[] {
+	// `Map.groupBy` makes no empty group.
+	return [...Map.groupBy(items, keyOf).values()] as [T, ...T[]][];
+}
+
+/** `models` with the low ones last. */
+function lowModelsLast(models: readonly AvailableModel[]): readonly AvailableModel[] {
+	return [...models.filter(({ state }) => state !== "low"), ...models.filter(({ state }) => state === "low")];
+}
+
+/** The entry of the preferred model `placed` when it can't be used now. */
+function skippedModel(placed: PlacedModel): Omit<SkippedModels, "count" | "models"> | undefined {
+	const { report, provider, limitGroup, standing } = placed;
+	const said = { limitGroup, billing: report.billing };
+	if (!provider.signedIn) return { ...said, ...signedOut(report, provider) };
+	return standing.state === "exhausted" ? { ...said, state: "exhausted", ...figuresOf(placed) } : undefined;
 }
 
 /** What a signed out `provider`'s entry says beside its limit group. */
@@ -323,107 +426,4 @@ function signedOutGroups({ preferences, reports, providers }: AvailableModelsInp
 				count: 0,
 			}));
 	});
-}
-
-/** The entry of the preferred model `placed` when it can't be used now. */
-function skippedModel(placed: PlacedModel): Omit<SkippedModels, "count" | "models"> | undefined {
-	const { report, provider, limitGroup, standing } = placed;
-	const said = { limitGroup, billing: report.billing };
-	if (!provider.signedIn) return { ...said, ...signedOut(report, provider) };
-	return standing.state === "exhausted" ? { ...said, state: "exhausted", ...figuresOf(placed) } : undefined;
-}
-
-/** `models` with the low ones last. */
-function lowModelsLast(models: readonly AvailableModel[]): readonly AvailableModel[] {
-	return [...models.filter(({ state }) => state !== "low"), ...models.filter(({ state }) => state === "low")];
-}
-
-/** The parts of `items` that `keyOf` tells apart, each and all in the order they come. */
-function groupedBy<T>(items: readonly T[], keyOf: (item: T) => string): readonly (readonly [T, ...T[]])[] {
-	// `Map.groupBy` makes no empty group.
-	return [...Map.groupBy(items, keyOf).values()] as [T, ...T[]][];
-}
-
-/** The models to offer by the person's preferences and what is left; the saved order itself never changes. */
-export function availableModels(input: AvailableModelsInput): AvailableModels {
-	const { reports, query, now } = input;
-	const isSearch = (query ?? "").trim() !== "";
-	const providers = matchingProviders(input);
-	const placed = placedModels(input, providers);
-	const preferred = placed.filter(isPreferred);
-	const outside = placed.filter((each) => !isPreferred(each));
-
-	const omitted: NonNullable<AvailableModels["omitted"]> = [];
-	const listed = (tier: PreferenceTier): AvailableModel[] => {
-		const usable = preferred.flatMap((each) => {
-			const { state } = each.standing;
-			if (each.tier !== tier || state === "exhausted" || !each.provider.signedIn) return [];
-			// Also where the query finds the models of one sign-in alone.
-			const isShared = input.providers.filter(({ kind }) => isReportProvider(each.report, kind)).length > 1;
-			return [availableModel(each, state, isShared)];
-		});
-		const fitting = groupedBy(usable, ({ limitGroup }) => limitGroup).flatMap((group) => {
-			const fits = lowModelsLast(group).slice(0, isSearch ? GROUP_MATCHES_MAX : GROUP_MODELS_MAX);
-			const count = group.length - fits.length;
-			if (count > 0) omitted.push({ limitGroup: group[0].limitGroup, count });
-			return fits;
-		});
-		return [...lowModelsLast(fitting)];
-	};
-	const recommended = listed("use");
-	const askFirst = listed("ask");
-
-	const unusable = preferred.flatMap((each) => {
-		const entry = skippedModel(each);
-		return entry === undefined ? [] : [{ entry, model: each.model.model }];
-	});
-	const idsOf = (each: readonly PlacedModel[]) => new Set(each.map(({ model }) => model.model));
-	const skippedModels = groupedBy(unusable, ({ entry }) => JSON.stringify(entry)).map((same): SkippedModels => {
-		const [{ entry }] = same;
-		// Two sign-ins of one provider have the same models: each counts once.
-		const models = [...new Set(same.map(({ model }) => model))];
-		const isPart = idsOf(preferred.filter(({ limitGroup }) => limitGroup === entry.limitGroup)).size > models.length;
-		return { ...entry, count: models.length, ...(isPart ? { models } : {}) };
-	});
-	const skipped = [...skippedModels, ...signedOutGroups(input)];
-
-	const isOutside = isSearch && recommended.length + askFirst.length === 0 && outside.length > 0;
-	const others = providers.filter(({ kind }) => !reports.some((report) => isReportProvider(report, kind)));
-	const limitResets = [...new Set(preferred.map(({ report }) => report))].flatMap((report) => {
-		const resets = usableLimitResets(report, now);
-		return resets === undefined ? [] : [{ subscription: report.title, resets }];
-	});
-	const notes = [
-		omitted.length > 0 ? "Not every model is listed: pass `query` to find the others." : "",
-		isOutside ? OUTSIDE_NOTE : "",
-	].filter((note) => note !== "");
-	return {
-		recommended,
-		askFirst,
-		skipped,
-		lowBelowPercent: LOW_PERCENT,
-		...(limitResets.length > 0 ? { limitResets } : {}),
-		...(omitted.length > 0 ? { omitted } : {}),
-		...(isOutside
-			? {
-					outsidePreferences: outside
-						.slice(0, GROUP_MATCHES_MAX)
-						.map((each) => ({ ...modelOf(each), why: each.tier === "avoid" ? "avoided" : "notSelected" })),
-				}
-			: {}),
-		...(others.length > 0
-			? { otherProviders: others.map(({ provider, name, models }) => ({ provider, name, models: models.length })) }
-			: {}),
-		...(notes.length > 0 ? { note: notes.join(" ") } : {}),
-	};
-}
-
-/** The models agents may use or ask for, whatever is left of them, by the person's order. */
-export function preferredModels(input: AvailableModelsInput): readonly PlacedModel[] {
-	return placedModels(input, matchingProviders(input)).filter(isPreferred);
-}
-
-/** The sources whose figures decide the answer to `input`: those of the models that may be used or asked for. */
-export function sourcesInQuestion(input: AvailableModelsInput): readonly string[] {
-	return [...new Set(preferredModels(input).map(({ report }) => report.id))];
 }
