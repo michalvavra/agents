@@ -16,6 +16,7 @@ import { FileVaultKind } from "@earendil-works/pi-roam/v1/secrets";
 import { OneThing, Things } from "@earendil-works/pi-roam/v1/server";
 import { Secrets } from "@earendil-works/pi-roam/v1/server/secrets";
 import { owner as machineOwner, type TestServer, testServer, within } from "@earendil-works/pi-roam/v1/testing";
+import { UNNEEDED_BUILT_INS } from "../../../shared/unneeded-built-ins.ts";
 import { AccountStore } from "../account-store.ts";
 import { type ConfiguredAccount, Microsoft365Kind } from "../contract.ts";
 import { SignInRows, secretSignIns, type SignIn } from "./old-plugin/sign-in-store.ts";
@@ -64,7 +65,14 @@ function movedAccount(name: string): ConfiguredAccount {
 async function startOn(plugin: string): Promise<ThingId> {
 	const before = t;
 	await before?.stop(context);
-	t = await testServer({ plugins: [plugin], ...(before === undefined ? {} : { dataDir: before.dataDir }) }, context);
+	t = await testServer(
+		{
+			plugins: [plugin],
+			leaveOut: UNNEEDED_BUILT_INS,
+			...(before === undefined ? {} : { dataDir: before.dataDir }),
+		},
+		context,
+	);
 	return t.host.root(async (ctx) => {
 		const vault = (await ctx.get(OneThing, { kind: FileVaultKind.name })).thing;
 		await until(vault, (id) => id !== "", within("the file vault", ctx));

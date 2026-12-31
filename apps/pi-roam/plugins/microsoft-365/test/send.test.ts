@@ -39,6 +39,7 @@ import {
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import type { ConversationView } from "@earendil-works/pi-roam/v1/web";
+import { UNNEEDED_BUILT_INS } from "../../../shared/unneeded-built-ins.ts";
 import { AccountStore } from "../account-store.ts";
 import { Microsoft365Kind, type SendPreview } from "../contract.ts";
 import { secretSignInStore } from "../sign-in-store.ts";
@@ -72,7 +73,7 @@ beforeEach(async () => {
 			body: { contentType: "html", content: "<html><body><div>Hello</div></body></html>" },
 		});
 	};
-	t = await testServer({ plugins: [ROOT, TEST_MODEL_PROVIDER] }, context);
+	t = await testServer({ plugins: [ROOT, TEST_MODEL_PROVIDER], leaveOut: UNNEEDED_BUILT_INS }, context);
 	owner = await machineOwner(t, context);
 	connection = await t.host.root(async (ctx) => {
 		const vault = (await ctx.get(OneThing, { kind: FileVaultKind.name })).thing;
