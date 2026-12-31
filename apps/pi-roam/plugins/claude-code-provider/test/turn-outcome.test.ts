@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { type AssistantMessage, isRetryableAssistantError } from "@earendil-works/pi-ai";
+import { type AssistantMessage, isContextOverflow, isRetryableAssistantError } from "@earendil-works/pi-ai";
 import type { NativeMessage, NativeResult } from "../native-protocol.ts";
 import { describeTurnError, type FinishedTurn, type RelayedAnswer, turnOutcomeOf } from "../turn-outcome.ts";
 import { LEAKED_SECRET } from "./claude-fixture.ts";
@@ -199,6 +199,22 @@ describe("a finished turn", () => {
 			assert.doesNotMatch(errorMessage, /s3cr|sk-ant/u);
 			const failed = { role: "assistant", stopReason: "error", errorMessage } as AssistantMessage;
 			assert.equal(isRetryableAssistantError(failed), retried, errorMessage);
+		}
+	});
+
+	it("makes Pi compact the conversation for a request too large, whatever Anthropic or a proxy says", () => {
+		const said = "request_too_large: Request exceeds the maximum size";
+		for (const given of [
+			relayed({ ...cutOff, status: 413, errorText: "Request exceeds the maximum size" }),
+			relayed({ ...cutOff, status: 413 }),
+			relayed({ ...cutOff, errorType: "request_too_large", errorText: said }),
+		]) {
+			const outcome = turnOutcomeOf(turn({ relayed: given, result: FAILURE }));
+			assert.equal(outcome.kind, "failed");
+			const errorMessage = describeTurnError(outcome.kind === "failed" ? outcome.error : undefined);
+			const failed = { role: "assistant", stopReason: "error", errorMessage } as AssistantMessage;
+			assert.equal(isContextOverflow(failed), true, errorMessage);
+			assert.equal(isRetryableAssistantError(failed), false, errorMessage);
 		}
 	});
 

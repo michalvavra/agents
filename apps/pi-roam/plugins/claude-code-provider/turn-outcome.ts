@@ -107,18 +107,24 @@ function relayedProblem(relayed: Extract<RelayedAnswer, { kind: "used" }>): stri
 	if ((status !== undefined && status >= 500) || SERVER_ERROR_TYPES.has(errorType)) {
 		return `Claude Code upstream server error (${detail})`;
 	}
+	// Too many bytes, as by many images. pi-ai knows it by Anthropic's name for it, which the text may lack.
+	if (status === 413) return `Claude Code upstream refused the request: request_too_large (${detail})`;
 	return `Incomplete Claude Code upstream response (${detail})`;
 }
 
 /**
- * An error's text as a session stores it: without secrets, usage credit refusals explained, a full context named as
- * pi-ai knows it. The words added stand first, where no redaction reaches them.
+ * An error's text as a session stores it: without secrets, usage credit refusals explained, a full context or a
+ * request too large named as pi-ai knows it, which makes Pi compact the conversation. The words added stand first, where no redaction reaches them.
  */
 export function describeTurnError(error: unknown): string {
 	const message = redactedErrorText(error);
 	const usageCredits = describeUsageCreditsRejection(message);
 	if (usageCredits !== undefined) return usageCredits;
-	if (/prompt is too long|context(?:_| )length|context window exceeded|too many input tokens/iu.test(message)) {
+	if (
+		/prompt is too long|context(?:_| )length|context window exceeded|too many input tokens|request_too_large/iu.test(
+			message,
+		)
+	) {
 		return `context_length_exceeded: ${message}`;
 	}
 	return message;
