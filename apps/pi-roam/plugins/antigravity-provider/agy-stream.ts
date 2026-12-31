@@ -33,7 +33,30 @@ import {
 import type { McpContent, McpToolResult } from "./tool-bridge.ts";
 
 /** Streams with Pi Roam's options. */
-export type AgyStreamFunction = StreamFunction<Api, SimpleStreamOptions>;
+type AgyStreamFunction = StreamFunction<Api, SimpleStreamOptions>;
+
+/** The pi-ai provider a session worker streams through. Its models come from the server, its login is agy's. */
+export function createAntigravityProvider(sessions: AgySessions): Provider {
+	const stream = createAgyStream(sessions);
+	return createProvider({
+		id: ANTIGRAVITY_PROVIDER_ID,
+		name: ANTIGRAVITY_PROVIDER_NAME,
+		auth: { apiKey: { name: ANTIGRAVITY_PROVIDER_NAME, resolve: async () => ({ auth: {} }) } },
+		models: [],
+		api: { [ANTIGRAVITY_API_ID]: { stream, streamSimple: stream } },
+	});
+}
+
+/** The stream over the agy processes of `sessions`. */
+export function createAgyStream(sessions: AgySessions): AgyStreamFunction {
+	return (model, context, options = {}): AssistantMessageEventStream => {
+		const writer = new AnswerWriter(model);
+		const sessionId = getCurrentTools(context.messages).length > 0 ? options.sessionId : undefined;
+		// Never rejects: whatever goes wrong ends the stream as its error.
+		void answerRequest({ sessions, model, context, options, writer }, sessionId);
+		return writer.stream;
+	};
+}
 
 /** One request for a stream. */
 type StreamRequest = AgyModelRequest & {
@@ -42,28 +65,24 @@ type StreamRequest = AgyModelRequest & {
 	readonly writer: AnswerWriter;
 };
 
-/** Answers in conversation `sessionId`, whose session is closed unless the answer came through. */
-async function answerInConversation(request: StreamRequest, sessionId: string): Promise<AnswerEnd> {
-	const { sessions, options } = request;
-	const stop = () => void sessions.closeConversation(sessionId);
-	options.signal?.addEventListener("abort", stop, { once: true });
-	let end: AnswerEnd = { kind: "aborted" };
+/** Runs one request and writes its end, once what it leaves behind is gone. */
+async function answerRequest(request: StreamRequest, sessionId: string | undefined): Promise<void> {
+	let end: AnswerEnd;
 	try {
-		options.signal?.throwIfAborted();
-		end = await runAgyTurn({ ...request, sessionId, startupRetries: 0, emptyRetries: 0, nudge: undefined });
-		return end;
-	} finally {
-		options.signal?.removeEventListener("abort", stop);
-		if (end.kind !== "done" || options.signal?.aborted) await sessions.closeConversation(sessionId);
+		end = await (sessionId === undefined ? answerOnce(request) : answerInConversation(request, sessionId));
+	} catch (error) {
+		end = { kind: "failed", message: redactedErrorText(error) };
 	}
+	// Closing agy for an abort makes whatever waited for it fail.
+	request.writer.end(request.options.signal?.aborted ? { kind: "aborted" } : end);
 }
 
 /** Answers the transcript as one prompt to a process of its own: no tools, no retries. */
 async function answerOnce({ sessions, context, writer, model, options }: StreamRequest): Promise<AnswerEnd> {
 	const { sessionId, signal } = options;
 	const live = sessionId === undefined ? undefined : sessions.findConversation(sessionId);
-	// A turn of that conversation, which its process would know nothing of (one still starting is told all of it). A compaction is none: it may even be made
-	// while the conversation goes on, and asks about it in a transcript of its own.
+	// A turn of that conversation, which its process would know nothing of (one still starting is told all of it). A
+	// compaction is none: it may even be made while the conversation goes on, and asks about it in a transcript of its own.
 	if (live?.toldSystemPrompt !== undefined && live.follows(context)) void sessions.closeSession(live);
 	const prompt = buildTranscriptText(context);
 	const session = await sessions.openOneShot({ model, options });
@@ -87,59 +106,25 @@ async function answerOnce({ sessions, context, writer, model, options }: StreamR
 	}
 }
 
-/** Runs one request and writes its end, once what it leaves behind is gone. */
-async function answerRequest(request: StreamRequest, sessionId: string | undefined): Promise<void> {
-	let end: AnswerEnd;
+/** Answers in conversation `sessionId`, whose session is closed unless the answer came through. */
+async function answerInConversation(request: StreamRequest, sessionId: string): Promise<AnswerEnd> {
+	const { sessions, options } = request;
+	const stop = () => void sessions.closeConversation(sessionId);
+	options.signal?.addEventListener("abort", stop, { once: true });
+	let end: AnswerEnd = { kind: "aborted" };
 	try {
-		end = await (sessionId === undefined ? answerOnce(request) : answerInConversation(request, sessionId));
-	} catch (error) {
-		end = { kind: "failed", message: redactedErrorText(error) };
+		options.signal?.throwIfAborted();
+		end = await runAgyTurn({ ...request, sessionId, startupRetries: 0, emptyRetries: 0, nudge: undefined });
+		return end;
+	} finally {
+		options.signal?.removeEventListener("abort", stop);
+		if (end.kind !== "done" || options.signal?.aborted) await sessions.closeConversation(sessionId);
 	}
-	// Closing agy for an abort makes whatever waited for it fail.
-	request.writer.end(request.options.signal?.aborted ? { kind: "aborted" } : end);
 }
 
-/** The stream over the agy processes of `sessions`. */
-export function createAgyStream(sessions: AgySessions): AgyStreamFunction {
-	return (model, context, options = {}): AssistantMessageEventStream => {
-		const writer = new AnswerWriter(model);
-		const sessionId = getCurrentTools(context.messages).length > 0 ? options.sessionId : undefined;
-		// Never rejects: whatever goes wrong ends the stream as its error.
-		void answerRequest({ sessions, model, context, options, writer }, sessionId);
-		return writer.stream;
-	};
-}
-
-/** The pi-ai provider a session worker streams through. Its models come from the server, its login is agy's. */
-export function createAntigravityProvider(sessions: AgySessions): Provider {
-	const stream = createAgyStream(sessions);
-	return createProvider({
-		id: ANTIGRAVITY_PROVIDER_ID,
-		name: ANTIGRAVITY_PROVIDER_NAME,
-		auth: { apiKey: { name: ANTIGRAVITY_PROVIDER_NAME, resolve: async () => ({ auth: {} }) } },
-		models: [],
-		api: { [ANTIGRAVITY_API_ID]: { stream, streamSimple: stream } },
-	});
-}
-
-/** Sent with each prompt: agy's own tools look usable to the model until one is refused. */
-const TOOLS_NOTE = `\n\nTools: use only the tools of the ${BRIDGE_SERVER} MCP server. Your native file, shell, browser and web tools are disabled here and calls to them are refused. The user's files are reachable only through the ${BRIDGE_SERVER} tools, not in your workspace folder. One exception: when a tool's output was truncated and saved to a file, read the rest of that file with your native read_file.`;
-
-/** How often a prompt is asked again in a new process after agy failed to load its models. */
-const STARTUP_RETRIES = 2;
-const STARTUP_FAILED = "Antigravity could not load its model catalog.";
-/** How often agy is told to go on after it ended its turn without an answer. */
-const EMPTY_ANSWER_RETRIES = 2;
-const EMPTY_ANSWER_FAILED = "Antigravity ended the turn without an answer. Send the message again.";
-/** How much text is held back, so that a startup error agy gives as its answer is dropped instead of shown. */
-const HELD_TEXT_LENGTH = 120;
-
-/** One stream call under way. */
-export type AgyTurnRun = AgyModelRequest & {
-	readonly sessions: AgySessions;
+/** One stream call of a conversation under way. */
+type AgyTurnRun = StreamRequest & {
 	readonly sessionId: string;
-	readonly context: TranscriptContext;
-	readonly writer: AnswerWriter;
 	startupRetries: number;
 	emptyRetries: number;
 	/** Sent as the next prompt instead of the conversation. */
@@ -147,7 +132,7 @@ export type AgyTurnRun = AgyModelRequest & {
 };
 
 /** What a step came to: the call's end, or what to do next. */
-export type AgyTurnStep =
+type AgyTurnStep =
 	/** Tool calls went to Pi Roam: the call ends, agy waits. */
 	| { readonly kind: "parked" }
 	/** Ask the same again in a new process. */
@@ -158,69 +143,21 @@ export type AgyTurnStep =
 	| { readonly kind: "aborted" }
 	| { readonly kind: "failed"; readonly message: string };
 
-/** What waiting for agy came to. */
-export type AgyTurnWait =
-	| Extract<AgyTurnStep, { kind: "parked" | "aborted" | "failed" }>
-	| { readonly kind: "startupError" }
-	| { readonly kind: "finished"; readonly result: AcpPromptResult };
+/** Runs one stream call up to its end, which the caller writes; what isn't `done` leaves its session to be closed. */
+async function runAgyTurn(run: AgyTurnRun): Promise<AnswerEnd> {
+	let step = await resumeParkedCalls(run);
+	while (step.kind === "continue" || step.kind === "retry") step = await runAgyPrompt(run);
+	return step.kind === "parked" ? { kind: "done", reason: "toolUse" } : step;
+}
 
-const PARKED = { kind: "parked" } as const;
 const CONTINUE = { kind: "continue" } as const;
-const ABORTED = { kind: "aborted" } as const;
-
-/** Whether agy's answer is its complaint that it has no models yet, as after a network hiccup at its start. */
-function isStartupError(text: string): boolean {
-	return text.includes("plan model not specified") || text.includes("failed to construct executor");
-}
-
-/** What agy is told after it ended its turn without an answer. */
-function emptyAnswerNudge(refusedTool: boolean): string {
-	return refusedTool
-		? `Your previous turn ended because it used a native tool, which is disabled here. Use only the ${BRIDGE_SERVER} MCP tools for files, shell and other work, and go on with the task.`
-		: `Your previous turn ended without a reply. Reply to the last message now; call a ${BRIDGE_SERVER} tool first if you need to act. Do not repeat tool calls that already succeeded.`;
-}
-
-function mcpResultOf({ content, isError }: ToolResultMessage): McpToolResult {
-	const items = content.map((item): McpContent =>
-		item.type === "text"
-			? { type: "text", text: item.text }
-			: { type: "image", data: item.data, mimeType: item.mimeType },
-	);
-	return isError ? { content: items, isError: true } : { content: items };
-}
-
-/** Waits `ms`, or until `signal` aborts. */
-async function pauseUnlessAborted(ms: number, signal: AbortSignal | undefined): Promise<void> {
-	if (signal?.aborted) return;
-	const { promise, resolve } = Promise.withResolvers<void>();
-	const timer = setTimeout(resolve, ms);
-	const stop = () => resolve();
-	signal?.addEventListener("abort", stop, { once: true });
-	await promise;
-	clearTimeout(timer);
-	signal?.removeEventListener("abort", stop);
-}
-
-/** Keeps agy for the next stream call, once this one's answer is written. */
-function keepConversation({ sessions, context, writer }: AgyTurnRun, conversation: AgyConversation): void {
-	conversation.noteAnswered(context, writer.message);
-	sessions.keepWaiting(conversation);
-}
-
-/** Gives agy's parked calls to Pi Roam; agy keeps waiting for their results. */
-function parkConversation(run: AgyTurnRun, conversation: AgyConversation): AgyTurnStep {
-	run.writer.writeToolCalls(conversation.showParkedCalls());
-	run.writer.addUsage(conversation.usage);
-	keepConversation(run, conversation);
-	return PARKED;
-}
 
 /**
  * Answers the calls agy waits with, from the tool results in the transcript. Where agy can't go on from them (the
  * transcript changed, no result came, its process went) its session is closed, and the next step starts anew. A user
  * message after the results steers: the turn under way ends for it.
  */
-export async function resumeParkedCalls(run: AgyTurnRun): Promise<AgyTurnStep> {
+async function resumeParkedCalls(run: AgyTurnRun): Promise<AgyTurnStep> {
 	const { sessions, sessionId, context } = run;
 	const conversation = sessions.findConversation(sessionId);
 	if (conversation === undefined) return CONTINUE;
@@ -255,8 +192,52 @@ export async function resumeParkedCalls(run: AgyTurnRun): Promise<AgyTurnStep> {
 	return CONTINUE;
 }
 
+function mcpResultOf({ content, isError }: ToolResultMessage): McpToolResult {
+	const items = content.map((item): McpContent =>
+		item.type === "text"
+			? { type: "text", text: item.text }
+			: { type: "image", data: item.data, mimeType: item.mimeType },
+	);
+	return isError ? { content: items, isError: true } : { content: items };
+}
+
+const PARKED = { kind: "parked" } as const;
+
+/** Gives agy's parked calls to Pi Roam; agy keeps waiting for their results. */
+function parkConversation(run: AgyTurnRun, conversation: AgyConversation): AgyTurnStep {
+	run.writer.writeToolCalls(conversation.showParkedCalls());
+	run.writer.addUsage(conversation.usage);
+	keepConversation(run, conversation);
+	return PARKED;
+}
+
+/** Keeps agy for the next stream call, once this one's answer is written. */
+function keepConversation({ sessions, context, writer }: AgyTurnRun, conversation: AgyConversation): void {
+	conversation.noteAnswered(context, writer.message);
+	sessions.keepWaiting(conversation);
+}
+
+/** Sends or resumes one prompt and sees it to its end. */
+async function runAgyPrompt(run: AgyTurnRun): Promise<AgyTurnStep> {
+	const conversation = await ensureSession(run);
+	await startPrompt(run, conversation);
+	const wait = await waitForTurn(run, conversation);
+	switch (wait.kind) {
+		case "parked":
+			return parkConversation(run, conversation);
+		case "startupError":
+		case "finished": {
+			const step = await settleTurn(run, conversation, wait);
+			if (step.kind === "done") keepConversation(run, conversation);
+			return step;
+		}
+		default:
+			return wait;
+	}
+}
+
 /** The conversation's session: the live one while it has the transcript and the tools, else a new one. */
-export async function ensureSession(run: AgyTurnRun): Promise<AgyConversation> {
+async function ensureSession(run: AgyTurnRun): Promise<AgyConversation> {
 	const { sessions, sessionId, model, context, options } = run;
 	const tools = getCurrentTools(context.messages);
 	const live = sessions.findConversation(sessionId);
@@ -267,6 +248,19 @@ export async function ensureSession(run: AgyTurnRun): Promise<AgyConversation> {
 	}
 	return sessions.openConversation({ sessionId, tools, model, options });
 }
+
+/** Sends the next prompt, unless agy goes on with the one it has. */
+async function startPrompt(run: AgyTurnRun, conversation: AgyConversation): Promise<void> {
+	if (conversation.current?.settled === false) return;
+	await conversation.applyModel(run);
+	run.writer.beginPrompt();
+	conversation.prompt(nextPromptBlocks(run, conversation.toldSystemPrompt));
+	conversation.noteTold(run.context);
+	run.nudge = undefined;
+}
+
+/** Sent with each prompt: agy's own tools look usable to the model until one is refused. */
+const TOOLS_NOTE = `\n\nTools: use only the tools of the ${BRIDGE_SERVER} MCP server. Your native file, shell, browser and web tools are disabled here and calls to them are refused. The user's files are reachable only through the ${BRIDGE_SERVER} tools, not in your workspace folder. One exception: when a tool's output was truncated and saved to a file, read the rest of that file with your native read_file.`;
 
 /** What agy is sent next: a nudge, the whole transcript for a session new to it, or only what is new. */
 function nextPromptBlocks({ context, nudge }: AgyTurnRun, told: string | undefined): PromptBlock[] {
@@ -281,44 +275,16 @@ function nextPromptBlocks({ context, nudge }: AgyTurnRun, told: string | undefin
 	return buildPromptBlocks(`${buildFollowUpText(news, changed)}${TOOLS_NOTE}`, news);
 }
 
-/** Sends the next prompt, unless agy goes on with the one it has. */
-export async function startPrompt(run: AgyTurnRun, conversation: AgyConversation): Promise<void> {
-	if (conversation.current?.settled === false) return;
-	await conversation.applyModel(run);
-	run.writer.beginPrompt();
-	conversation.prompt(nextPromptBlocks(run, conversation.toldSystemPrompt));
-	conversation.noteTold(run.context);
-	run.nudge = undefined;
-}
+/** What waiting for agy came to. */
+type AgyTurnWait =
+	| Extract<AgyTurnStep, { kind: "parked" | "aborted" | "failed" }>
+	| { readonly kind: "startupError" }
+	| { readonly kind: "finished"; readonly result: AcpPromptResult };
 
-/** Writes agy's text on in pieces, each once it is known not to be a startup error. */
-class HeldAnswerText {
-	readonly #writer: AnswerWriter;
-	#held = "";
-	#startupError = false;
-
-	constructor(writer: AnswerWriter) {
-		this.#writer = writer;
-	}
-
-	get startupError(): boolean {
-		return this.#startupError;
-	}
-
-	add(delta: string): void {
-		this.#held += delta;
-		this.#startupError ||= isStartupError(this.#held);
-		if (this.#held.length >= HELD_TEXT_LENGTH) this.flush();
-	}
-
-	flush(): void {
-		if (this.#held !== "" && !this.#startupError) this.#writer.writeText(this.#held);
-		this.#held = "";
-	}
-}
+const ABORTED = { kind: "aborted" } as const;
 
 /** Writes what agy says until its turn ends or it calls tools; calls that come together are taken together. */
-export async function waitForTurn(run: AgyTurnRun, conversation: AgyConversation): Promise<AgyTurnWait> {
+async function waitForTurn(run: AgyTurnRun, conversation: AgyConversation): Promise<AgyTurnWait> {
 	const { sessions, writer, options } = run;
 	const { route, current } = conversation;
 	if (current === undefined) throw new Error("There is no prompt to wait for.");
@@ -355,8 +321,53 @@ export async function waitForTurn(run: AgyTurnRun, conversation: AgyConversation
 	}
 }
 
+/** How much text is held back, so that a startup error agy gives as its answer is dropped instead of shown. */
+const HELD_TEXT_LENGTH = 120;
+
+/** Writes agy's text on in pieces, each once it is known not to be a startup error. */
+class HeldAnswerText {
+	readonly #writer: AnswerWriter;
+	#held = "";
+	#startupError = false;
+
+	constructor(writer: AnswerWriter) {
+		this.#writer = writer;
+	}
+
+	get startupError(): boolean {
+		return this.#startupError;
+	}
+
+	add(delta: string): void {
+		this.#held += delta;
+		this.#startupError ||= isStartupError(this.#held);
+		if (this.#held.length >= HELD_TEXT_LENGTH) this.flush();
+	}
+
+	flush(): void {
+		if (this.#held !== "" && !this.#startupError) this.#writer.writeText(this.#held);
+		this.#held = "";
+	}
+}
+
+/** Whether agy's answer is its complaint that it has no models yet, as after a network hiccup at its start. */
+function isStartupError(text: string): boolean {
+	return text.includes("plan model not specified") || text.includes("failed to construct executor");
+}
+
+/** How often a prompt is asked again in a new process after agy failed to load its models. */
+const STARTUP_RETRIES = 2;
+const STARTUP_FAILED = "Antigravity could not load its model catalog.";
+/** How often agy is told to go on after it ended its turn without an answer. */
+const EMPTY_ANSWER_RETRIES = 2;
+const EMPTY_ANSWER_FAILED = "Antigravity ended the turn without an answer. Send the message again.";
+/** What agy is told after its turn ended because it used a tool of its own. */
+const REFUSED_TOOL_NUDGE = `Your previous turn ended because it used a native tool, which is disabled here. Use only the ${BRIDGE_SERVER} MCP tools for files, shell and other work, and go on with the task.`;
+/** What agy is told after it ended its turn without an answer, for no known reason. */
+const EMPTY_ANSWER_NUDGE = `Your previous turn ended without a reply. Reply to the last message now; call a ${BRIDGE_SERVER} tool first if you need to act. Do not repeat tool calls that already succeeded.`;
+
 /** Decides what an ended turn means: an answer, or another try. */
-export async function settleTurn(
+async function settleTurn(
 	run: AgyTurnRun,
 	conversation: AgyConversation,
 	ended: Extract<AgyTurnWait, { kind: "startupError" | "finished" }>,
@@ -379,32 +390,18 @@ export async function settleTurn(
 	if (writer.answered || !cutShort) return end;
 	if (run.emptyRetries >= EMPTY_ANSWER_RETRIES) return { kind: "failed", message: EMPTY_ANSWER_FAILED };
 	run.emptyRetries++;
-	run.nudge = emptyAnswerNudge(conversation.refusedTool);
+	run.nudge = conversation.refusedTool ? REFUSED_TOOL_NUDGE : EMPTY_ANSWER_NUDGE;
 	return CONTINUE;
 }
 
-/** Sends or resumes one prompt and sees it to its end. */
-async function runAgyPrompt(run: AgyTurnRun): Promise<AgyTurnStep> {
-	const conversation = await ensureSession(run);
-	await startPrompt(run, conversation);
-	const wait = await waitForTurn(run, conversation);
-	switch (wait.kind) {
-		case "parked":
-			return parkConversation(run, conversation);
-		case "startupError":
-		case "finished": {
-			const step = await settleTurn(run, conversation, wait);
-			if (step.kind === "done") keepConversation(run, conversation);
-			return step;
-		}
-		default:
-			return wait;
-	}
-}
-
-/** Runs one stream call up to its end, which the caller writes; what isn't `done` leaves its session to be closed. */
-export async function runAgyTurn(run: AgyTurnRun): Promise<AnswerEnd> {
-	let step = await resumeParkedCalls(run);
-	while (step.kind === "continue" || step.kind === "retry") step = await runAgyPrompt(run);
-	return step.kind === "parked" ? { kind: "done", reason: "toolUse" } : step;
+/** Waits `ms`, or until `signal` aborts. */
+async function pauseUnlessAborted(ms: number, signal: AbortSignal | undefined): Promise<void> {
+	if (signal?.aborted) return;
+	const { promise, resolve } = Promise.withResolvers<void>();
+	const timer = setTimeout(resolve, ms);
+	const stop = () => resolve();
+	signal?.addEventListener("abort", stop, { once: true });
+	await promise;
+	clearTimeout(timer);
+	signal?.removeEventListener("abort", stop);
 }
