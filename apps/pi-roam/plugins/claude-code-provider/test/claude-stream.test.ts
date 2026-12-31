@@ -21,7 +21,15 @@ import {
 } from "../claude-stream.ts";
 import type { AnthropicStreamEvent, NativeContentBlock, NativeMessage } from "../native-protocol.ts";
 import { ANTHROPIC_MODELS, fakeClaudeCommand, testFolder, testPool } from "./claude-fixture.ts";
-import { type AnthropicAnswer, type AnthropicRequest, fakeAnthropic, plainAnswer } from "./fake-anthropic.ts";
+import {
+	type AnthropicAnswer,
+	type AnthropicRequest,
+	fakeAnthropic,
+	loopbackServer,
+	plainAnswer,
+	requestText,
+	sseBody,
+} from "./fake-anthropic.ts";
 
 const MODELS = new Map(fallbackClaudeModels(ANTHROPIC_MODELS).map((model) => [model.id, model]));
 const OPUS = MODELS.get("claude-opus-5-5")!;
@@ -119,6 +127,39 @@ describe("a streamed turn", () => {
 		assert.deepEqual(third!.slice(0, second!.length), second);
 		assert.equal(third!.length, second!.length + 2);
 	});
+
+	for (const [rule, partial_json, stop_reason, expected] of [
+		["cut off at the output limit", '{"query":"a lon', "max_tokens", "length"],
+		["malformed", '{"query":*}', "tool_use", "toolUse"],
+		["no object", '["query"]', "tool_use", "toolUse"],
+	] as const) {
+		it(`keeps an answer whose tool call's arguments are ${rule}, for Pi to tell the model`, async (t) => {
+			const usage = { input_tokens: 3, output_tokens: 1 };
+			const url = await loopbackServer(t, async (request, response) => {
+				const { tools } = JSON.parse(await requestText(request)) as AnthropicRequest;
+				const block = { type: "tool_use", id: "t1", name: tools[0]!.name, input: {} };
+				response
+					.writeHead(200, { "content-type": "text/event-stream" })
+					.end(
+						sseBody(
+							{ type: "message_start", message: { id: "m1", role: "assistant", content: [], usage } },
+							{ type: "content_block_start", index: 0, content_block: block },
+							{ type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json } },
+							{ type: "content_block_stop", index: 0 },
+							{ type: "message_delta", delta: { stop_reason }, usage },
+							{ type: "message_stop" },
+						),
+					);
+			});
+			const env = { PI_CLAUDE_CODE_COMMAND: await fakeClaudeCommand(await testFolder(t)) };
+			const answer = await streamClaudeTurn(testPool(t, url), OPUS, probeContext("probe"), { env }).result();
+			assert.equal(answer.stopReason, expected, answer.errorMessage);
+			const [call] = answer.content;
+			assert.ok(call?.type === "toolCall");
+			assert.deepEqual([call.name, call.arguments], ["probe", {}]);
+			assert.ok(call.argumentsError?.endsWith(`Received arguments:\n${partial_json}`), call.argumentsError);
+		});
+	}
 
 	it("ends as an answer with an error for a model without a route", async (t) => {
 		const { claudeCodeRoute: _route, ...bare } = OPUS;

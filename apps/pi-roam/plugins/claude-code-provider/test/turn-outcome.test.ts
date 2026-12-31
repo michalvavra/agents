@@ -69,6 +69,15 @@ describe("a finished turn", () => {
 			ANSWER,
 		],
 		[
+			"is an answer cut off at the output limit, which Claude Code reports as an error",
+			turn({
+				relayed: relayed({ message: { ...TOOL_CALL, stop_reason: "max_tokens" } }),
+				nativeError: "Claude's response exceeded the output token maximum",
+				result: FAILURE,
+			}),
+			{ ...TOOL_CALL, stop_reason: "max_tokens" },
+		],
+		[
 			"is a refusal, which Claude Code reports as an error",
 			turn({ printed: { ...ANSWER, stop_reason: "refusal" }, nativeError: "refused", result: FAILURE }),
 			{ ...ANSWER, stop_reason: "refusal" },

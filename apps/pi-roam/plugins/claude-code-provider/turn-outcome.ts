@@ -60,8 +60,11 @@ export function turnOutcomeOf(turn: FinishedTurn): TurnOutcome {
 			`Incomplete Claude Code response: assistant, message_stop and one result required${said ? ` (${said})` : ""}`,
 		);
 	}
-	// After a refused retry or a refusal, Claude Code reports an error of its own about an answer that is whole.
-	const answerStands = (relayed.kind === "used" && relayed.denied > 0) || message.stop_reason === "refusal";
+	// After a refused retry, a refusal or an answer cut off at a limit, Claude Code reports an error of its own about an
+	// answer that is whole.
+	const isCutOff = message.stop_reason === "max_tokens" || message.stop_reason === "model_context_window_exceeded";
+	const answerStands =
+		(relayed.kind === "used" && (relayed.denied > 0 || isCutOff)) || message.stop_reason === "refusal";
 	if (nativeError && !answerStands) return failed(`Claude Code API error: ${nativeError}`);
 	// A tool call always hits the limit of one turn: that is where Pi takes over.
 	const calledTool = message.content.some(({ type }) => type === "tool_use");

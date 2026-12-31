@@ -19,6 +19,7 @@ import {
 	type JsonObject,
 	type Model,
 	type Provider,
+	parseToolCallArguments,
 	type SimpleStreamOptions,
 	type StopReason,
 	type ToolCall,
@@ -405,6 +406,7 @@ export class StreamTranslator {
 
 	#endBlock(contentIndex: number): void {
 		const block = this.#answer.content[contentIndex];
+		const json = this.#argumentsJson.get(contentIndex);
 		const partial = this.#answer;
 		switch (block?.type) {
 			case "text":
@@ -414,6 +416,8 @@ export class StreamTranslator {
 				this.#stream.push({ type: "thinking_end", contentIndex, content: block.thinking, partial });
 				break;
 			case "toolCall":
+				// Malformed or cut-off arguments are `{}` with an `argumentsError`, which Pi tells the model.
+				if (json !== undefined) Object.assign(block, parseToolCallArguments(json));
 				this.#stream.push({ type: "toolcall_end", contentIndex, toolCall: block, partial });
 				break;
 		}

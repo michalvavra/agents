@@ -7,6 +7,7 @@
 - Claude Code's own later reminders no longer change what an earlier request had, so the prompt cache is hit more often. A new date is told once and stays; its other hints are left out.
 - Haiku 4.5 and other models without adaptive thinking get a budget of tokens to think with, by the level chosen. Until now they got an effort, which they don't take, and no budget.
 - A request too large for Anthropic (HTTP 413), as with many images, compacts the conversation instead of ending the turn with an error.
+- A tool call whose arguments Claude cut off or wrote wrong no longer looks like a lost connection, which Pi asked again for in vain. Claude hears what was wrong and can correct it.
 
 ### Changed
 

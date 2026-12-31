@@ -12,6 +12,7 @@ import * as http from "node:http";
 import * as https from "node:https";
 import type { AddressInfo } from "node:net";
 import { reportError } from "@earendil-works/pi-roam/v1";
+import { parseToolCallArguments } from "@earendil-works/pi-roam/v1/worker";
 import { redactedErrorText } from "../../shared/secret-redaction.ts";
 import type { AnthropicStreamEvent, NativeMessage } from "./native-protocol.ts";
 
@@ -398,8 +399,9 @@ class AnthropicCapture {
 		const block = this.message?.content[index];
 		const raw = this.#partialInputs.get(index);
 		if (block?.type !== "tool_use" || raw === undefined) return;
-		// Anthropic streams a tool call's input as one JSON object.
-		block.input = raw.trim() ? (JSON.parse(raw) as Record<string, unknown>) : {};
+		// The model wrote it, and the output limit may have cut it off: such an input is `{}`, as pi-ai has it, and the
+		// answer stays whole. The model hears what was wrong from Pi (`argumentsError`).
+		block.input = parseToolCallArguments(raw).arguments;
 		this.#partialInputs.delete(index);
 	}
 }
