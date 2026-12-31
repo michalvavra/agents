@@ -59,6 +59,7 @@ Needs the Node version in the package's `package.json`, and Chrome for the page 
 ```sh
 pnpm run check
 pnpm run test
+pnpm run test:process
 pnpm run test:page
 ```
 

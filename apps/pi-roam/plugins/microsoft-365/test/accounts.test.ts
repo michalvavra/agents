@@ -1,5 +1,6 @@
 // The accounts of a connection on a real server with Pi's own Secrets: who may change them, what a change does to the
-// sign-in, and what holders of versions 3 and 4 are answered. One server for all; each case adds accounts of its own.
+// sign-in, how a sign-in is kept there, and what holders of versions 3 and 4 are answered. One server for all; each case
+// has accounts of its own.
 
 import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
@@ -17,7 +18,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { FileVaultKind } from "@earendil-works/pi-roam/v1/secrets";
 import { OneThing, Things } from "@earendil-works/pi-roam/v1/server";
-import { Secrets } from "@earendil-works/pi-roam/v1/server/secrets";
+import { Secrets, withSecret } from "@earendil-works/pi-roam/v1/server/secrets";
 import {
 	builtInPlugin,
 	ids,
@@ -31,6 +32,7 @@ import {
 	testServer,
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
+import { UNNEEDED_BUILT_INS } from "../../../shared/unneeded-built-ins.ts";
 import { type AccountSetup, AccountStore } from "../account-store.ts";
 import { type ConfiguredAccount, type Microsoft365Id, Microsoft365Kind } from "../contract.ts";
 import { Microsoft365KindV3, Microsoft365KindV4 } from "../contract-history.ts";
@@ -48,7 +50,7 @@ let connection: Microsoft365Id;
 let owner: PagePerson;
 
 before(async () => {
-	t = await testServer({ plugins: [ROOT] }, context);
+	t = await testServer({ plugins: [ROOT], leaveOut: UNNEEDED_BUILT_INS }, context);
 	owner = await machineOwner(t, context);
 	await t.host.root(async (ctx) => {
 		const vault = (await ctx.get(OneThing, { kind: FileVaultKind.name })).thing;
@@ -96,6 +98,11 @@ async function signedIn(account: AccountSetup): Promise<string> {
 	const { email, clientId, tenant } = account;
 	const tokens = { accessToken: "a", refreshToken: "r", expiresAt: Date.now() + 3_600_000 };
 	await secretSignInStore(t.host, connection).keep({ email, clientId, tenant, ...tokens, scopes: ["Mail.Read"] });
+	return tokenOf(email);
+}
+
+/** The token of the secret that keeps `email`'s sign-in. */
+function tokenOf(email: string): Promise<string> {
 	return t.host.root(async (ctx) => {
 		const { items } = await (await ctx.get(AccountStore, {})).signIns.ofThing.page({ thing: connection }, 100, ctx);
 		return items.find((row) => row.email === email)!.token;
@@ -232,6 +239,77 @@ describe("removeAccount", () => {
 			await manage.removeAccount({ email: app.email }, ctx);
 			await refused(manage.startSignIn({ email: app.email }, ctx), "invalid", "accountGone");
 		});
+	});
+});
+
+describe("secretSignInStore", () => {
+	// A sign-in as version 0.3.3 put it in the vault. Never changed: people's sign-ins are stored so.
+	const VAULT_VALUE =
+		'{"email":"ann@example.com","clientId":"client","tenant":"tenant","scopes":["offline_access","Mail.Send"],' +
+		'"accessToken":"access","refreshToken":"refresh","expiresAt":1798761600000}';
+	const VAULT_SIGN_IN = {
+		email: "ann@example.com",
+		clientId: "client",
+		tenant: "tenant",
+		scopes: ["offline_access", "Mail.Send"],
+		accessToken: "access",
+		refreshToken: "refresh",
+		expiresAt: 1798761600000,
+	};
+
+	before(async () => {
+		// Past the connection, which takes no such client ID.
+		const account = { email: "ann@example.com", clientId: "client", tenant: "tenant", redirectUri: "" };
+		await t.host.root(async (ctx) => {
+			await (await ctx.get(AccountStore, {})).add({ thing: connection, account }, ctx);
+		}, context);
+	});
+
+	it("reads a sign-in version 0.3.3 kept", async () => {
+		await t.host.root(async (ctx) => {
+			const value = new TextEncoder().encode(VAULT_VALUE);
+			const token = await (await ctx.get(Secrets, {})).put({ thing: connection, value }, ctx);
+			const app = { email: "ann@example.com", clientId: "client", tenant: "tenant" };
+			await (await ctx.get(AccountStore, {})).select({ thing: connection, app, token }, ctx);
+		}, context);
+		assert.deepEqual(await secretSignInStore(t.host, connection).read("ann@example.com"), VAULT_SIGN_IN);
+	});
+
+	it("keeps a sign-in as version 0.3.3 did", async () => {
+		await secretSignInStore(t.host, connection).keep(VAULT_SIGN_IN);
+		const held = { thing: connection, token: await tokenOf("ann@example.com") };
+		const kept = await t.host.root(async (ctx) => {
+			return withSecret(await ctx.get(Secrets, {}), held, (bytes) => new TextDecoder().decode(bytes), ctx);
+		}, context);
+		assert.equal(kept, VAULT_VALUE);
+	});
+
+	it("keeps, renews and forgets a sign-in in Secrets", async () => {
+		const email = "renewed@example.com";
+		await signedIn({ email, clientId: APP, tenant: "common", redirectUri: "" });
+		const store = secretSignInStore(t.host, connection);
+		const first = (await store.read(email))!;
+		const renewed = { ...first, accessToken: "next", refreshToken: "next" };
+		assert.equal(await store.renew(first, renewed), true);
+		assert.deepEqual(await store.read(email), renewed);
+		assert.equal(await store.renew(first, { ...first, accessToken: "late" }), false, "it is not the one kept");
+		const anew = { ...first, accessToken: "anew", refreshToken: "anew" };
+		await store.keep(anew);
+		await store.remove(email, renewed);
+		assert.deepEqual(await store.read(email), anew, "only the one that ended goes");
+		await store.remove(email);
+		assert.deepEqual([await store.read(email), await store.renew(anew, first)], [undefined, false]);
+	});
+
+	it("keeps nothing for an account that went or signs in through another app", async () => {
+		const email = "moved@example.com";
+		await signedIn({ email, clientId: APP, tenant: "common", redirectUri: "" });
+		const store = secretSignInStore(t.host, connection);
+		const kept = (await store.read(email))!;
+		await assert.rejects(store.keep({ ...kept, clientId: OTHER_APP }), /changed or removed/);
+		assert.deepEqual(await store.read(email), kept);
+		await assert.rejects(store.keep({ ...kept, email: "nobody@example.com" }), /changed or removed/);
+		assert.equal(await store.read("nobody@example.com"), undefined);
 	});
 });
 

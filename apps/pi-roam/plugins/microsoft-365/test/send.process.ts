@@ -1,12 +1,12 @@
 // Sending and changing on a real server with a real session's worker, Pi's own Secrets and a stand-in for Microsoft: a draft waits
-// for a person, goes as they left it, and never without them.
+// for a person, goes as they left it, and never without them. One server for all; each case has a session of its own.
 
 import "../../../shared/test-home.ts";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, it } from "node:test";
+import { after, before, beforeEach, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
 	type Ctx,
@@ -26,7 +26,6 @@ import {
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { FileVaultKind } from "@earendil-works/pi-roam/v1/secrets";
 import { makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
-import { Secrets, withSecret } from "@earendil-works/pi-roam/v1/server/secrets";
 import { AgentConversation, AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	callAnswer,
@@ -55,9 +54,8 @@ let owner: PagePerson;
 let connection: ThingId;
 let calls: { readonly method: string; readonly path: string; readonly body: unknown; readonly bearer: string | null }[];
 
-beforeEach(async () => {
+before(async () => {
 	folder = await mkdtemp(join(tmpdir(), "ms365-send-"));
-	calls = [];
 	globalThis.fetch = async (input, init) => {
 		const url = new URL(input instanceof globalThis.Request ? input.url : String(input));
 		if (url.origin !== "https://graph.microsoft.com") return realFetch(input, init);
@@ -99,17 +97,21 @@ beforeEach(async () => {
 	});
 });
 
-afterEach(async () => {
+after(async () => {
 	await t?.close(context);
 	globalThis.fetch = realFetch;
 	await rm(folder, { recursive: true, force: true });
 });
 
+beforeEach(() => {
+	calls = [];
+});
+
 const sends = () => calls.filter(({ path }) => path.endsWith("/send"));
 
 describe("sendDraft", () => {
-	it("waits for a person, and sends the mail as they left it", async () => {
-		const session = await sessionSending({ draft: "d" });
+	it("finds the connection by itself, waits for a person, and sends the mail as they left it", async () => {
+		const session = await sessionSending({ connection: undefined, draft: "d" });
 		const done = send(session);
 		const { request, input } = await asked();
 		assert.deepEqual([input.to, input.subject, input.text], [["petr@example.com"], "Offer", "Hello"]);
@@ -124,17 +126,6 @@ describe("sendDraft", () => {
 		assert.ok(calls.every(({ bearer }) => bearer === "Bearer kept-in-secrets"));
 		assert.match(said, /edited/, "the agent hears it was changed");
 		assert.doesNotMatch(said, /kept-in-secrets/);
-	});
-
-	it("finds the session's connection by itself", async () => {
-		const session = await sessionSending({ connection: undefined, draft: "d" });
-		const done = send(session);
-		const { request } = await asked();
-		const { draft, account, digest, to, cc, bcc, subject, text } = (await asked()).input;
-		const answer = { draft, account, digest, to, cc, bcc, subject, text };
-		await as(owner, async (ctx) => (await ctx.get(Request, { request })).answer!({ answer }, ctx));
-		await done;
-		assert.equal(sends().length, 1);
 	});
 
 	it("sends nothing when the person declines", async () => {
@@ -184,67 +175,6 @@ describe("write", () => {
 		await as(owner, async (ctx) => (await ctx.get(Request, { request })).answer!({ answer: { allow: true } }, ctx));
 		await done;
 		assert.deepEqual(changes(), [["POST", "/v1.0/me/events", { subject: "Standup" }]]);
-	});
-});
-
-describe("secretSignInStore", () => {
-	// A sign-in as version 0.3.3 put it in the vault. Never changed: people's sign-ins are stored so.
-	const VAULT_VALUE =
-		'{"email":"ann@example.com","clientId":"client","tenant":"tenant","scopes":["offline_access","Mail.Send"],' +
-		'"accessToken":"access","refreshToken":"refresh","expiresAt":1798761600000}';
-	const VAULT_SIGN_IN = {
-		email: "ann@example.com",
-		clientId: "client",
-		tenant: "tenant",
-		scopes: ["offline_access", "Mail.Send"],
-		accessToken: "access",
-		refreshToken: "refresh",
-		expiresAt: 1798761600000,
-	};
-
-	it("reads a sign-in version 0.3.3 kept", async () => {
-		await t.host.root(async (ctx) => {
-			const value = new TextEncoder().encode(VAULT_VALUE);
-			const token = await (await ctx.get(Secrets, {})).put({ thing: connection, value }, ctx);
-			const app = { email: EMAIL, clientId: "client", tenant: "tenant" };
-			await (await ctx.get(AccountStore, {})).select({ thing: connection, app, token }, ctx);
-		}, context);
-		assert.deepEqual(await secretSignInStore(t.host, connection).read(EMAIL), VAULT_SIGN_IN);
-	});
-
-	it("keeps a sign-in as version 0.3.3 did", async () => {
-		await secretSignInStore(t.host, connection).keep(VAULT_SIGN_IN);
-		const kept = await t.host.root(async (ctx) => {
-			const store = await ctx.get(AccountStore, {});
-			const [row] = (await store.signIns.ofThing.page({ thing: connection }, 10, ctx)).items;
-			const held = { thing: connection, token: row!.token };
-			return withSecret(await ctx.get(Secrets, {}), held, (bytes) => new TextDecoder().decode(bytes), ctx);
-		}, context);
-		assert.equal(kept, VAULT_VALUE);
-	});
-
-	it("keeps, renews and forgets a sign-in in Secrets", async () => {
-		const store = secretSignInStore(t.host, connection);
-		const first = (await store.read(EMAIL))!;
-		const renewed = { ...first, accessToken: "next", refreshToken: "next" };
-		assert.equal(await store.renew(first, renewed), true);
-		assert.deepEqual(await store.read(EMAIL), renewed);
-		assert.equal(await store.renew(first, { ...first, accessToken: "late" }), false, "it is not the one kept");
-		const anew = { ...first, accessToken: "anew", refreshToken: "anew" };
-		await store.keep(anew);
-		await store.remove(EMAIL, renewed);
-		assert.deepEqual(await store.read(EMAIL), anew, "only the one that ended goes");
-		await store.remove(EMAIL);
-		assert.deepEqual([await store.read(EMAIL), await store.renew(anew, first)], [undefined, false]);
-	});
-
-	it("keeps nothing for an account that went or signs in through another app", async () => {
-		const store = secretSignInStore(t.host, connection);
-		const kept = (await store.read(EMAIL))!;
-		await assert.rejects(store.keep({ ...kept, clientId: "other" }), /changed or removed/);
-		assert.deepEqual(await store.read(EMAIL), kept);
-		await assert.rejects(store.keep({ ...kept, email: "leo@example.com" }), /changed or removed/);
-		assert.equal(await store.read("leo@example.com"), undefined);
 	});
 });
 
