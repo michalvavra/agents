@@ -1,6 +1,7 @@
 // Signing in at Microsoft (OAuth 2.0 authorization code with PKCE) and refreshing a sign-in. The browser comes back to
 // a listener on this machine, at the redirect address registered for the app. That listener holds a port, so whoever
-// makes a flow closes it (`connection-registry.ts`).
+// makes a flow closes it (`connection-registry.ts`). Microsoft is asked for tokens with the code a browser brought back,
+// or with the refresh token kept; its refusal is told by its code alone.
 
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer, type RequestListener, type Server } from "node:http";
@@ -8,10 +9,12 @@ import { reportError } from "@earendil-works/pi-roam/v1";
 import type { AccountApp } from "./account-store.ts";
 import { SIGN_IN_REDIRECT_URI, SIGN_IN_SCOPES } from "./own.ts";
 import type { MicrosoftSignIn, SignInStore } from "./sign-in-store.ts";
-import { type FetchFunction, microsoftOAuthUrl, requestMicrosoftTokens, TokenRefusal } from "./token-request.ts";
 
 const SIGN_IN_TIMEOUT_MS = 10 * 60_000;
 const REFRESH_BEFORE_MS = 2 * 60_000;
+
+/** `fetch`, or a test's stand-in. */
+export type FetchFunction = typeof fetch;
 
 /** A connection's sign-ins at Microsoft. */
 export type SignInFlow = {
@@ -130,6 +133,58 @@ export function createSignInFlow(
 			await replaceWaiting(undefined);
 		},
 	};
+}
+
+/** What Microsoft gave; `refreshToken` `""`: none. */
+type MicrosoftTokens = {
+	readonly accessToken: string;
+	readonly refreshToken: string;
+	readonly expiresAt: number;
+};
+
+const TOKEN_TIMEOUT_MS = 15_000;
+/** How long a token lasts when Microsoft doesn't say. */
+const TOKEN_SECONDS_DEFAULT = 3600;
+
+/** Asks for tokens with `params`; throws a `TokenRefusal` when Microsoft gives none. */
+async function requestMicrosoftTokens(
+	fetch: FetchFunction,
+	tenant: string,
+	params: Record<string, string>,
+	signal?: AbortSignal,
+): Promise<MicrosoftTokens> {
+	const timeout = AbortSignal.timeout(TOKEN_TIMEOUT_MS);
+	const response = await fetch(microsoftOAuthUrl(tenant, "token"), {
+		method: "POST",
+		headers: { "Content-Type": "application/x-www-form-urlencoded" },
+		body: new URLSearchParams(params).toString(),
+		signal: signal === undefined ? timeout : AbortSignal.any([signal, timeout]),
+	});
+	// Microsoft's answer, read field by field below: an answer that is no JSON has none of them.
+	const answer = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+	if (!response.ok || typeof answer.access_token !== "string") {
+		throw new TokenRefusal(typeof answer.error === "string" ? answer.error : `HTTP ${response.status}`);
+	}
+	const seconds = Number(answer.expires_in);
+	return {
+		accessToken: answer.access_token,
+		refreshToken: typeof answer.refresh_token === "string" ? answer.refresh_token : "",
+		expiresAt: Date.now() + (seconds > 0 ? seconds : TOKEN_SECONDS_DEFAULT) * 1000,
+	};
+}
+
+/** Microsoft's refusal by its code: its description may repeat what was sent, so it goes nowhere. */
+class TokenRefusal extends Error {
+	readonly code: string;
+	constructor(code: string) {
+		super(`Microsoft refused the sign-in (${code})`);
+		this.code = code;
+	}
+}
+
+/** The page of `tenant` at Microsoft that `endpoint` names. */
+function microsoftOAuthUrl(tenant: string, endpoint: "authorize" | "token"): URL {
+	return new URL(`https://login.microsoftonline.com/${encodeURIComponent(tenant)}/oauth2/v2.0/${endpoint}`);
 }
 
 /**

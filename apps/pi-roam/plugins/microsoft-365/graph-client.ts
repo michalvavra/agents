@@ -8,8 +8,7 @@ import type { AccountList } from "./connection-accounts.ts";
 import type { GraphAnswer } from "./contract.ts";
 import { normalizeEmailAddress } from "./email-address.ts";
 import { graphRecord, graphText } from "./graph-json.ts";
-import type { SignInFlow } from "./sign-in-flow.ts";
-import type { FetchFunction } from "./token-request.ts";
+import type { FetchFunction, SignInFlow } from "./sign-in-flow.ts";
 
 const GRAPH_ORIGIN = "https://graph.microsoft.com";
 const CALL_TIMEOUT_MS = 60_000;

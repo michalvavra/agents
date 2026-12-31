@@ -4,8 +4,7 @@ import type { TestContext } from "node:test";
 import type { AccountApp } from "../account-store.ts";
 import type { AccountList } from "../connection-accounts.ts";
 import { createGraphClient } from "../graph-client.ts";
-import { createSignInFlow } from "../sign-in-flow.ts";
-import type { FetchFunction } from "../token-request.ts";
+import { createSignInFlow, type FetchFunction } from "../sign-in-flow.ts";
 import { annSignIn, memorySignIns } from "./memory-sign-ins.ts";
 
 export const EMAIL = "ann@example.com";
