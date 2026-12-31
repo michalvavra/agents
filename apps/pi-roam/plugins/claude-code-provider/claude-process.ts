@@ -13,6 +13,7 @@ import { type ClaudeRateLimit, usageCreditsAllowed } from "./claude-billing.ts";
 import { claudePowerShell, configuredClaudeCommand } from "./claude-cli.ts";
 import { type ClaudeEnvironment, claudeTurnEnvironment } from "./claude-environment.ts";
 import type { ClaudeToolManifest } from "./claude-tools.ts";
+import type { SentSystemMessages } from "./conversation-replay.ts";
 import { NativeEventQueue } from "./native-event-queue.ts";
 import type {
 	AnthropicStreamEvent,
@@ -22,8 +23,7 @@ import type {
 	NativeResult,
 	NativeUsage,
 } from "./native-protocol.ts";
-import type { SentSystemMessages } from "./replay-carrier.ts";
-import { type RewrittenRequest, rewriteTurnRequest, type TurnRequestHistory } from "./request-rewrite.ts";
+import { rewriteTurnRequest, type RewrittenRequest, type TurnRequestHistory } from "./request-rewrite.ts";
 import { type FinishedTurn, type RelayedAnswer, turnOutcomeOf } from "./turn-outcome.ts";
 import { ClaudeTurnRelay, type RelayTurn } from "./turn-relay.ts";
 

@@ -8,10 +8,12 @@ import { CLAUDE_TOOL_PREFIX, prepareClaudeTools } from "../claude-tools.ts";
 import {
 	initialSystemMessagesOf,
 	precedingSystemMessagesOf,
+	prepareNativeToolChanges,
+	prepareReplayFrames,
+	prepareReplayMessages,
 	replayCarrierDiagnostic,
 	replayedAnswerBlocks,
-} from "../replay-carrier.ts";
-import { prepareNativeToolChanges, prepareReplayFrames, prepareReplayMessages } from "../replay-frames.ts";
+} from "../conversation-replay.ts";
 
 const usage = {
 	input: 1,

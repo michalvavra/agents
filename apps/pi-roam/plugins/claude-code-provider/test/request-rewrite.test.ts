@@ -3,8 +3,8 @@
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { prepareReplayFrames, type SystemInjection } from "../conversation-replay.ts";
 import type { NativeFrame, WireMessage as SentMessage } from "../native-protocol.ts";
-import { prepareReplayFrames, type SystemInjection } from "../replay-frames.ts";
 import { rewriteTurnRequest } from "../request-rewrite.ts";
 
 type Block = Record<string, unknown>;

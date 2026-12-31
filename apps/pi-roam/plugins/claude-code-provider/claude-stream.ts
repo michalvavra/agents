@@ -20,17 +20,19 @@ import {
 	type TranscriptContext,
 } from "@earendil-works/pi-roam/v1/worker";
 import { type ClaudeCodeRoute, claudeCodeRouteOf } from "./claude-models.ts";
-import type { ClaudeTurnInput } from "./claude-process.ts";
 import type { ClaudeProcessPool } from "./claude-process-pool.ts";
+import type { ClaudeTurnInput } from "./claude-process.ts";
 import { type NativeToolDeclaration, prepareClaudeTools } from "./claude-tools.ts";
-import { CLAUDE_CODE_BASE_URL, CLAUDE_CODE_PROVIDER_ID, CLAUDE_CODE_PROVIDER_NAME } from "./own.ts";
-import { initialSystemMessagesOf, newestEffortOf, precedingSystemMessagesOf } from "./replay-carrier.ts";
 import {
+	initialSystemMessagesOf,
 	NATIVE_TOOL_CHANGES_BETA,
+	newestEffortOf,
+	precedingSystemMessagesOf,
 	prepareNativeToolChanges,
 	prepareReplayFrames,
 	prepareReplayMessages,
-} from "./replay-frames.ts";
+} from "./conversation-replay.ts";
+import { CLAUDE_CODE_BASE_URL, CLAUDE_CODE_PROVIDER_ID, CLAUDE_CODE_PROVIDER_NAME } from "./own.ts";
 import { emptyAnswer, StreamTranslator } from "./stream-translator.ts";
 import { describeTurnError } from "./turn-outcome.ts";
 

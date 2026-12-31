@@ -6,9 +6,8 @@
 // It also marks the prompt cache. Anthropic takes at most four breakpoints (`cache_control`): Claude Code's system prompt
 // and tools use up to two, so the conversation gets the other two, and this file owns them.
 
+import type { SentSystemMessages, SystemInjection } from "./conversation-replay.ts";
 import { isWireBlock, type NativeFrame, type WireBlock, type WireMessage } from "./native-protocol.ts";
-import type { SentSystemMessages } from "./replay-carrier.ts";
-import type { SystemInjection } from "./replay-frames.ts";
 
 /** What Pi's side of a turn's request is. */
 export type TurnRequestHistory = {

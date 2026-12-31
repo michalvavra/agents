@@ -13,7 +13,7 @@ The plugin was rewritten to Pi Roam's style from that commit. No upstream file i
 | The CLI: errors and results | `turn-outcome.ts`, `claude-billing.ts` |
 | The CLI: the request rewrite | `request-rewrite.ts` |
 | The turn relay | `turn-relay.ts`, `anthropic-capture.ts` |
-| The transcript | `replay-frames.ts`, `replay-carrier.ts`, `claude-tools.ts` |
+| The transcript | `conversation-replay.ts`, `claude-tools.ts` |
 | The stream | `claude-stream.ts`, `stream-translator.ts` |
 | The model catalog | `claude-models.ts` |
 | The inert MCP server | `inert-mcp.mjs` |
