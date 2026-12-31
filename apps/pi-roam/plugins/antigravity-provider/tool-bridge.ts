@@ -1,6 +1,6 @@
 // Pi Roam's tools for agy: an MCP server on the loopback interface, with a secret route per agy process. A tools/call
 // parks: its HTTP response stays open while Pi Roam runs the tool as the model's own call, and the next stream call
-// answers it (agy-turn.ts).
+// answers it (agy-stream.ts).
 
 import { randomBytes, randomUUID } from "node:crypto";
 import http from "node:http";
