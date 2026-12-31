@@ -29,3 +29,11 @@
 		margin-block: calc(-1 * var(--semantic-dimension-space-padding-medium));
 	}
 }
+
+/* A person copies the reason to whoever fixes it. */
+.detail {
+	display: block;
+	overflow-wrap: anywhere;
+	-webkit-user-select: text;
+	user-select: text;
+}

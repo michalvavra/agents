@@ -6,8 +6,7 @@ import { describe, it } from "node:test";
 import { epochNow } from "@earendil-works/pi-roam/v1";
 import { type ComponentPage, componentPage } from "@earendil-works/pi-roam/v1/testing/component";
 import { waitFor } from "@testing-library/dom";
-import { SessionFigures } from "../session-figures.tsx";
-import { SessionProblem } from "../session-problem.tsx";
+import { SessionFigures, SessionProblem } from "../sessions-section.tsx";
 import { sessionStats } from "../session-stats.ts";
 import { PLAN } from "./held-usage.ts";
 

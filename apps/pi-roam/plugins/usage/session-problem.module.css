@@ -1,7 +1,0 @@
-/* A person copies the reason to whoever fixes it. */
-.detail {
-	display: block;
-	overflow-wrap: anywhere;
-	-webkit-user-select: text;
-	user-select: text;
-}

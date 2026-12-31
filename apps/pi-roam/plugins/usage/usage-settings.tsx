@@ -28,7 +28,7 @@ import { useFreshSubscriptions } from "./use-fresh-figures.ts";
 export const SETTINGS_READ = ["snapshot", "sidebarLimit", "modelPreferences"] as const;
 
 /** The thing as the part holds it. */
-export type UsageSettingsHeld = ThingSettingsProps<typeof UsageOverviewKind, typeof SETTINGS_READ>["held"];
+type UsageSettingsHeld = ThingSettingsProps<typeof UsageOverviewKind, typeof SETTINGS_READ>["held"];
 
 /** A list to pick the limit from, its name alone where the face is read-only or the reader may not change it. */
 export function UsageSettings({ held, readOnly }: ThingSettingsProps<typeof UsageOverviewKind, typeof SETTINGS_READ>) {
