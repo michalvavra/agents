@@ -5,7 +5,7 @@ description: Build self-contained single-file HTML artifacts (data reports, code
 
 # HTML Artifacts
 
-One HTML file, semantic markup, one shared stylesheet. The look is quiet and typographic: serif text, a bold `h1` with regular-weight section headings, thin rules, and color only where it carries meaning.
+One HTML file, semantic markup, one shared stylesheet. The look is black ink on near-white paper: Pi Roam's sans-serif font and neutral grays, crisp outlines, square corners, and color only where it carries meaning.
 
 ## Files
 
@@ -20,7 +20,7 @@ One HTML file, semantic markup, one shared stylesheet. The look is quiet and typ
 2. Start from the skeleton. Put the full contents of `styles.css` into the first `<style>`.
 3. Write plain semantic HTML: `main`, `h1`–`h4`, `p`, `ul`, `table`, `figure`, `details`. Most pages need only a few classes.
 4. Put artifact-specific CSS in the second `<style>`: snippets from `components.md`, then your own. See [Extending](#extending).
-5. Keep data inline (HTML, or JSON in `<script type="application/json" id="">`). No frameworks and no build step. The only external requests allowed are syntax highlighting and diagrams (Pele).
+5. Keep data inline (HTML, or JSON in `<script type="application/json" id="">`). No frameworks and no build step. The only external requests allowed are the fonts (already in the kit), syntax highlighting and diagrams (Pele).
 
 ```html
 <!doctype html>
@@ -78,11 +78,11 @@ These hold for every genre.
 | `.muted`, `.small`, `.mono`, `.nowrap` | Text utilities |
 | `.num` | Numeric cell or text: right-aligned, tabular figures |
 | `.ok` `.warn` `.bad` `.info` | Tones. On their own they color text. On components they set the component's color |
-| `.tag` | Small inline label: `<span class="tag ok">fixed</span>` |
-| `.note` | Callout card with a tone corner and offset shadow: `<div class="note warn"><p>…</p></div>` |
+| `.tag` | Small outlined label; the tone shows in its square: `<span class="tag ok">fixed</span>` |
+| `.note` | Outlined callout with a tone corner and dotted shadow: `<div class="note warn"><p>…</p></div>` |
 | `.footnote-ref`, `.footnotes` | Hugo-style footnotes. See [Footnotes](#footnotes) |
-| `.stats` > `.stat` | KPI row: `<div class="stat ok"><b>−33%</b><span>label</span></div>` |
-| `.bar` | Inline bar: `<span class="bar" style="--value: 42%"></span>` |
+| `.stats` > `.stat` | KPI row in a double outline: `<div class="stat ok"><b>−33%</b><span>label</span></div>` |
+| `.bar` | Inline bar: `<span class="bar" style="--value: 42%"></span>`. Put the tone class on the bar itself |
 | `.kv` | Key-value `<dl>` in two columns |
 | `.grid` | Responsive columns. Tune with `style="--min: 18rem; --gap: 2rem"` |
 | `figure.code` | Code block with a `<figcaption>` file name header |
@@ -98,10 +98,9 @@ These hold for every genre.
 All tokens are custom properties on `:root`. Override them instead of hardcoding values.
 
 - Palette ([clrs.cc](https://clrs.cc/) in OKLCH): `--navy --blue --aqua --teal --olive --green --lime --yellow --orange --red --maroon --fuchsia --purple --black --gray --silver --white`
-- Roles: `--ink --muted --line --border --surface --paper --link --link-active --highlight --tone`
-- Tone-derived (on tone classes, `.tag`, `.note`): `--tone-ink --tone-bg --tone-edge --tone-shadow`
-- Type: `--font` (defaults to `--serif`; `--sans` and `--mono` also exist), `--step--1` … `--step-3` (fluid scale)
-- Layout: `--measure` (68ch line length), `--page` (52rem), `--wide` (72rem), `--gutter`, `--space-page`, `--flow`, `--radius`
+- Roles: `--ink --muted --line --border --surface --paper --highlight --tone`
+- Type: `--sans`, `--mono`, `--step--1`, `--step-1` … `--step-3` (body text is `1rem`)
+- Layout: `--measure` (68ch line length), `--page` (52rem), `--wide` (72rem), `--gutter`, `--space-page`, `--flow`
 - Motion: `--ease-out`
 
 ## Dark mode
@@ -128,15 +127,16 @@ Kit-specific rules on top of that:
 - **Add a tone** by setting `--tone`. Every tone-aware component (`.tag`, `.note`, `.stat`, `.bar`) picks it up:
   `.tone-purple { --tone: var(--purple); }` or inline `style="--tone: var(--teal)"`.
 - **Use nesting** and keep new components small.
-- **Restyle globally** by overriding tokens: `:root { --font: var(--sans); --page: 64rem; }`.
-- **Keep it quiet.** No extra shadows (`.note` has the only one), gradients, big radii, heavy weights, or buttons. Use rules (`--line`) and whitespace to separate things.
+- **Restyle globally** by overriding tokens: `:root { --page: 64rem; --measure: 75ch; }`.
+- **Keep it quiet.** No rounded corners, extra shadows (`.note` has the only one), tinted backgrounds, decorative gradients, or buttons. Use rules (`--line`) and whitespace to separate things.
 - **Charts:** for simple cases use `.bar` or inline SVG colored with palette variables in CSS (`.series { fill: var(--blue); }`, since SVG attributes can't read `var()`). Add a chart library only when the user needs interactivity.
 
 ### Where the kit deviates from good-css, on purpose
 
-- No `font-synthesis: none`. Artifacts can't load web fonts, and the serif stack falls back to system fonts that may lack a 600 weight or an italic; a synthesized one beats a missing one.
-- No `-webkit-tap-highlight-color: transparent`. Artifacts have links and `<summary>`, not buttons, so the native tap highlight stays as press feedback (links and summary also get `--link-active`).
+- No `font-synthesis: none`. Offline, the text falls back to system fonts that may lack a 600 weight or an italic; a synthesized one beats a missing one.
+- No `-webkit-tap-highlight-color: transparent`. Artifacts have links and `<summary>`, not buttons, so the native tap highlight stays as press feedback (links and summary also turn `--muted`).
 - Tones are derived with relative color syntax (`oklch(from …)`) rather than `color-mix()`, because they set absolute lightness per scheme.
+- Left-to-right only: the `.scroll` fade, the `.note` corner and the `.bar` fill use physical directions.
 - Tables don't set `overflow-wrap: anywhere` on cells; wide tables go in `.scroll` instead, so short columns never collapse to one letter per line.
 
 ## Footnotes

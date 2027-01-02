@@ -1,6 +1,10 @@
 /* Artifact kit. Paste verbatim into <style>. Extend in a second, unlayered <style>.
    Follows the good-css skill (https://good-css.com, by Vojta Holík). Deliberate deviations are listed in SKILL.md. */
 
+/* Pi Roam's fonts. Offline, the system fallbacks below take over. */
+@import "https://cdn.jsdelivr.net/npm/@earendil-works/elanor-fonts@0.3.0/niphra-sans.css";
+@import "https://cdn.jsdelivr.net/npm/@earendil-works/elanor-fonts@0.3.0/niphra-mono.css";
+
 /* Registered outside the layer: fade the edges of .scroll only when it overflows */
 @property --fade-start { syntax: "<length>"; inherits: false; initial-value: 0px; }
 @property --fade-end { syntax: "<length>"; inherits: false; initial-value: 0px; }
@@ -34,27 +38,21 @@
     --silver: oklch(89.8% 0 none);
     --white: oklch(100% 0 none);
 
-    /* Roles: light-dark(light, dark), neutrals tinted with the navy hue */
-    --ink: light-dark(oklch(22% 0.015 252), oklch(92% 0.01 252));
-    --muted: light-dark(oklch(50% 0.015 252), oklch(72% 0.015 252));
-    --line: light-dark(oklch(92% 0.006 252), oklch(30% 0.015 252));
-    --border: light-dark(oklch(84% 0.01 252), oklch(40% 0.015 252));
-    --surface: light-dark(oklch(97.5% 0.004 252), oklch(21% 0.015 252));
-    --paper: light-dark(var(--white), oklch(16% 0.015 252));
-    --link: light-dark(oklch(from var(--blue) 0.48 c h), oklch(from var(--blue) 0.76 calc(c * 0.8) h));
-    --link-active: color-mix(in oklch, var(--link), var(--ink) 35%);
+    /* Roles: light-dark(light, dark), Pi Roam's neutral grays */
+    --ink: light-dark(oklch(17.8% 0 none), oklch(97.3% 0 none));
+    --muted: light-dark(oklch(48.2% 0 none), oklch(74.2% 0 none));
+    --line: light-dark(oklch(91.4% 0 none), oklch(39.3% 0 none));
+    --border: light-dark(oklch(56.9% 0 none), oklch(65.6% 0 none));
+    --surface: light-dark(oklch(94.9% 0 none), oklch(30.2% 0 none));
+    --paper: light-dark(oklch(99.1% 0 none), oklch(22.3% 0 none));
     --highlight: light-dark(oklch(from var(--yellow) 0.97 calc(c * 0.3) h), oklch(from var(--yellow) 0.3 calc(c * 0.3) h));
-    --tone: var(--gray);
 
     /* Type: fluid steps are rem + vw, max ≤ 2.5 × min */
-    --serif: "Plantin MT Pro", Charter, "Bitstream Charter", "Sitka Text", Cambria, Georgia, serif;
-    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    --mono: "Commit Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    --font: var(--serif);
+    --sans: "Niphra Sans", "Helvetica Neue", Arial, sans-serif;
+    --mono: "Niphra Mono", ui-monospace, Menlo, Consolas, monospace;
     --step--1: 0.875rem;
-    --step-0: clamp(1rem, 0.95rem + 0.25vw, 1.125rem);
     --step-1: clamp(1.125rem, 1.05rem + 0.4vw, 1.3rem);
-    --step-2: clamp(1.35rem, 1.2rem + 0.75vw, 1.6rem);
+    --step-2: clamp(1.3rem, 1.2rem + 0.5vw, 1.5rem);
     --step-3: clamp(1.75rem, 1.45rem + 1.5vw, 2.25rem);
 
     /* Layout */
@@ -64,7 +62,6 @@
     --gutter: 1rem;
     --space-page: clamp(2rem, 1.3rem + 3.5vw, 4rem); /* 2rem at 320px → 4rem at 1240px */
     --flow: 1rem;
-    --radius: 3px;
 
     /* Motion */
     --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
@@ -74,7 +71,6 @@
   *, ::before, ::after { box-sizing: border-box; min-width: 0; }
 
   html {
-    font: var(--step-0) / 1.6 var(--font);
     color: var(--ink);
     background: var(--paper);
     interpolate-size: allow-keywords;
@@ -85,16 +81,14 @@
     -moz-osx-font-smoothing: grayscale;
     text-size-adjust: 100%;
     -webkit-text-size-adjust: 100%;
-    font-kerning: normal;
-    font-variant-ligatures: common-ligatures contextual;
+    scroll-padding-block-start: 2rem;
     hanging-punctuation: first allow-end last;
-    accent-color: var(--link);
   }
   @media (prefers-reduced-motion: no-preference) {
     html { scroll-behavior: smooth; }
   }
 
-  body { margin: 0; min-block-size: 100svh; }
+  body { margin: 0; font-family: var(--sans); line-height: 1.6; }
 
   /* Page: content grid with a wide breakout. Direct children sit in `content`; `.wide` in `wide`. */
   main {
@@ -105,7 +99,6 @@
       [content-start] min(100% - var(--gutter) * 2, var(--page)) [content-end]
       minmax(0, calc((var(--wide) - var(--page)) / 2)) [wide-end]
       minmax(var(--gutter), 1fr) [full-end];
-    align-content: start;
     padding-block: var(--space-page);
     & > * { grid-column: content; margin-block: 0; }
     & > .wide { grid-column: wide; }
@@ -116,22 +109,21 @@
     & > hr, & > hr + * { --flow-space: 2.5rem; }
   }
 
-  /* Headings: bold h1, regular-weight h2–h3, size does the work */
+  /* Headings */
   :where(h1, h2, h3, h4) {
-    font-weight: 400;
+    font-weight: 600;
     line-height: 1.2;
+    letter-spacing: -0.015em;
     text-wrap: balance;
     margin-block: 2em 0.5em;
     &:first-child { margin-block-start: 0; }
   }
-  h1 { font-size: var(--step-3); font-weight: 700; line-height: 1.1; letter-spacing: -0.015em; }
+  h1 { font-size: var(--step-3); font-weight: 700; line-height: 1.1; }
   h2 { font-size: var(--step-2); }
   h3 { font-size: var(--step-1); }
-  h4 { font-size: var(--step-0); font-weight: 600; }
 
   /* Heading anchors: <h2 id="x"><a href="#x">Text</a></h2>. Looks like plain text, "#" on hover/focus */
   :is(h2, h3, h4)[id] > a[href^="#"] {
-    color: inherit;
     text-decoration: none;
     &::after {
       content: "#" / "";
@@ -146,10 +138,9 @@
   @media (hover: hover) and (pointer: fine) {
     :is(h2, h3, h4)[id] > a[href^="#"]:hover::after { opacity: 1; }
   }
-  :is(h1, h2, h3, h4)[id] { scroll-margin-block-start: 2rem; }
 
   /* Flow inside nested containers (notes, cells, grid columns): bottom margins, last one trimmed */
-  :where(p, ul, ol, dl, blockquote, pre, table, figure, details, .note, .grid, .stats) {
+  :where(p, ul, ol, dl, blockquote, pre, table, figure, details, hr, .note, .grid, .stats) {
     margin-block: 0 var(--flow);
   }
   :where(.note, details, li, dd, td, blockquote, .grid > *) > :last-child { margin-block-end: 0; }
@@ -159,42 +150,37 @@
   li::marker { color: var(--muted); }
 
   a {
-    color: var(--link);
+    color: inherit;
     text-decoration-thickness: from-font;
     text-underline-offset: 0.15em;
-    &:active { color: var(--link-active); }
+    &:active { color: var(--muted); }
   }
   @media (hover: hover) and (pointer: fine) {
     a:hover { text-decoration-thickness: 0.1em; }
   }
-  :focus-visible { outline: max(2px, 0.08em) solid var(--link); outline-offset: 2px; }
+  :focus-visible { outline: max(2px, 0.08em) solid currentColor; outline-offset: 2px; }
 
   :is(b, strong) { font-weight: 600; }
   :is(small, .small) { font-size: var(--step--1); }
-  hr { border: 0; border-block-start: 1px solid var(--line); margin-block: 2.5rem; }
+  hr { margin-inline: 0; border: 0; border-block-start: 1px solid var(--line); }
   blockquote {
     margin-inline: 0;
     padding-inline-start: 1em;
-    border-inline-start: 2px solid var(--border);
-    color: var(--muted);
-    font-style: italic;
+    border-inline-start: 3px solid var(--ink);
   }
   :is(img, svg, video, canvas) { display: block; max-inline-size: 100%; block-size: auto; }
   figure { margin-inline: 0; }
   figcaption { margin-block-start: 0.4em; color: var(--muted); font-size: var(--step--1); }
 
   /* Code */
-  :is(code, kbd, samp, pre) { font-family: var(--mono); font-size: 0.85em; font-variant-ligatures: none; }
-  :not(pre) > code { padding: 0.1em 0.3em; background: var(--surface); border-radius: var(--radius); }
+  :is(code, kbd, samp, pre), .mono { font-family: var(--mono); font-size: 0.85em; font-variant-ligatures: none; }
+  :not(pre) > code { padding: 0.1em 0.3em; background: var(--surface); }
   pre {
     padding: 0.75rem 1rem;
     overflow-x: auto;
-    overflow-wrap: normal;
     line-height: 1.55;
     tab-size: 2;
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
+    border: 1px solid var(--border);
     & code { font-size: 1em; }
   }
 
@@ -214,22 +200,16 @@
     &:last-child { padding-inline-end: 0; }
   }
   th { font-weight: 600; }
-  /* Row hover on pointer devices; edge shadows extend the fill past the flush first/last cells */
   @media (hover: hover) and (pointer: fine) {
-    tbody tr:hover > :is(td, th) {
-      background: var(--surface);
-      &:first-child { box-shadow: -0.6em 0 0 var(--surface); }
-      &:last-child { box-shadow: 0.6em 0 0 var(--surface); }
-      &:only-child { box-shadow: -0.6em 0 0 var(--surface), 0.6em 0 0 var(--surface); }
-    }
+    tbody tr:hover > :is(td, th) { background: var(--surface); }
   }
-  thead th { vertical-align: bottom; border-color: var(--border); }
+  thead th { vertical-align: bottom; border-block-end: 2px solid var(--ink); }
   caption { caption-side: bottom; padding-block-start: 0.5em; text-align: start; color: var(--muted); }
 
   /* Disclosure: native <details>, height animates where interpolate-size exists */
   details {
-    & > summary { cursor: pointer; color: var(--link); }
-    & > summary:active { color: var(--link-active); }
+    & > summary { cursor: pointer; font-weight: 600; }
+    & > summary:active { color: var(--muted); }
     &[open] > summary { margin-block-end: 0.5em; }
     &::details-content { block-size: 0; overflow: clip; }
     &[open]::details-content { block-size: auto; }
@@ -241,7 +221,6 @@
   }
 
   /* Footnotes (Hugo/Goldmark markup): sup > a.footnote-ref, .footnotes > ol > li#fn:N */
-  :target { scroll-margin-block-start: 2rem; }
   sup:has(> .footnote-ref) { line-height: 0; }
   .footnote-ref {
     margin-inline-start: 0.1em;
@@ -254,10 +233,8 @@
     --flow-space: 3rem;
     color: var(--muted);
     font-size: var(--step--1);
-    & hr { margin-block: 0 1rem; }
     & ol { padding-inline-start: 1.5em; }
     & li::marker { font-family: var(--mono); }
-    & li p { margin: 0; }
     & li:target { color: var(--ink); background: var(--highlight); }
   }
   .footnote-backref { margin-inline-start: 0.25em; text-decoration: none; }
@@ -265,7 +242,6 @@
   /* Utilities */
   .lead { font-size: var(--step-1); line-height: 1.5; }
   .muted { color: var(--muted); }
-  .mono { font-family: var(--mono); font-size: 0.85em; }
   .num { text-align: end; white-space: nowrap; font-variant-numeric: lining-nums tabular-nums; }
   .nowrap { white-space: nowrap; }
   /* Horizontal scroller; edges fade only on the side that still has content (Chrome, Safari 26) */
@@ -289,97 +265,111 @@
   }
 
   /* Tones: set --tone, components derive readable colors from it */
-  :where(.bar) { --tone: var(--blue); }
+  .tag, .note { --tone: var(--gray); }
+  .bar { --tone: var(--blue); }
   .ok { --tone: var(--green); }
   .warn { --tone: var(--orange); }
   .bad { --tone: var(--red); }
   .info { --tone: var(--blue); }
-  /* Derived per element from its own --tone, for both schemes */
-  :is(.ok, .warn, .bad, .info, .tag, .note) {
-    --tone-ink: light-dark(oklch(from var(--tone) min(l, 0.48) c h), oklch(from var(--tone) max(l, 0.8) c h));
-    --tone-bg: light-dark(oklch(from var(--tone) 0.975 calc(c * 0.15) h), oklch(from var(--tone) 0.24 calc(c * 0.25) h));
-    --tone-edge: light-dark(oklch(from var(--tone) 0.85 calc(c * 0.4) h), oklch(from var(--tone) 0.4 calc(c * 0.4) h));
-    --tone-shadow: light-dark(oklch(from var(--tone) 0.92 calc(c * 0.3) h), oklch(from var(--tone) 0.3 calc(c * 0.3) h));
+  :is(.ok, .warn, .bad, .info) {
+    color: light-dark(oklch(from var(--tone) min(l, 0.48) c h), oklch(from var(--tone) max(l, 0.8) c h));
   }
-  :is(.ok, .warn, .bad, .info) { color: var(--tone-ink); }
 
   /* Components */
+  /* Ink outline; the tone shows only in the square, centered on the capitals */
   .tag {
     display: inline-block;
-    padding: 0 0.4em;
+    padding: 0.4em;
     font: 0.75em / 1.5 var(--mono);
     white-space: nowrap;
     vertical-align: 0.1em;
-    color: var(--tone-ink);
-    background: var(--tone-bg);
-    border: 1px solid var(--tone-edge);
-    border-radius: var(--radius);
-  }
-
-  /* Paper card: tone corner, hard offset shadow */
-  .note {
-    position: relative;
-    padding: 0.85rem 1.1rem;
+    text-box: trim-both cap alphabetic;
     color: var(--ink);
-    background: var(--tone-bg);
-    border: 1px solid var(--tone-edge);
-    box-shadow: 0.3rem 0.3rem 0 var(--tone-shadow);
+    border: 1px solid var(--border);
     &::before {
       content: "";
-      position: absolute;
-      inset-block-start: -1px;
-      inset-inline-start: -1px;
-      inline-size: 0.9rem;
+      display: inline-block;
+      inline-size: 0.6em;
       aspect-ratio: 1;
+      margin-inline-end: 0.5em;
+      vertical-align: calc(0.5cap - 0.3em);
       background: var(--tone);
-      clip-path: polygon(0 0, 100% 0, 0 100%);
     }
   }
 
+  /* Ink outline, tone corner, dithered shadow behind */
+  .note {
+    position: relative;
+    isolation: isolate;
+    padding: 0.85rem 1.1rem;
+    color: var(--ink);
+    border: 1px solid var(--ink);
+    &::before, &::after { content: ""; position: absolute; z-index: -1; }
+    &::before {
+      inset-block: 3px -5px;
+      inset-inline: 3px -5px;
+      background: repeating-conic-gradient(var(--ink) 0 25%, transparent 0 50%) 0 0 / 2px 2px;
+    }
+    &::after { inset: 0; background: linear-gradient(135deg, var(--tone) 0.75rem, var(--paper) 0); }
+  }
+
+  /* Double outline; the 1px gaps show the line color as dividers */
   .stats {
-    display: grid;
-    gap: 1rem 2rem;
-    grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr));
-    padding-block: 1rem;
-    border-block: 1px solid var(--line);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1px;
+    margin-inline: 3px;
+    background: var(--line);
+    border: 2px solid var(--ink);
+    outline: 1px solid var(--ink);
+    outline-offset: 2px;
   }
   .stat {
-    display: flex;
-    flex-direction: column;
-    & > :first-child { font-size: var(--step-3); line-height: 1.1; font-weight: 400; font-variant-numeric: lining-nums tabular-nums; }
+    flex: 1 1 9rem;
+    padding: 0.9rem 1.1rem;
+    background: var(--paper);
+    & > * { display: block; }
+    & > :first-child { font-size: var(--step-2); line-height: 1.2; font-variant-numeric: lining-nums tabular-nums; }
     & > :not(:first-child) { color: var(--muted); font-size: var(--step--1); }
   }
 
   .bar {
     display: block;
     min-inline-size: 4rem;
-    block-size: 0.5em;
-    margin-block: calc((1lh - 0.5em) / 2);
-    background: linear-gradient(to right, var(--tone) var(--value, 0%), var(--line) 0);
-    border-radius: var(--radius);
+    block-size: 0.6em;
+    margin-block: calc((1lh - 0.6em) / 2);
+    background: linear-gradient(to right, var(--tone) var(--value, 0%), transparent 0);
+    border: 1px solid var(--ink);
   }
+  .bar, .tag::before { forced-color-adjust: none; } /* the color is the data */
 
   .kv {
     display: grid;
-    grid-template-columns: max-content 1fr;
+    grid-template-columns: fit-content(40%) 1fr;
     gap: 0.35rem 1.5rem;
     & dt { color: var(--muted); }
     & dd { margin: 0; }
   }
 
   .code {
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    & figcaption { max-inline-size: none; margin: 0; padding: 0.4rem 1rem; border-block-end: 1px solid var(--line); font-family: var(--mono); }
-    & pre { margin: 0; border: 0; background: none; }
+    border: 1px solid var(--border);
+    & figcaption {
+      max-inline-size: none;
+      margin: 0;
+      padding: 0.4rem 1rem;
+      font-family: var(--mono);
+      color: oklch(97.3% 0 none);
+      background: light-dark(oklch(24.3% 0 none), oklch(32.9% 0 none));
+    }
+    & pre { margin: 0; border: 0; }
   }
 
   @media print {
-    :root { color-scheme: light; }
-    main { display: block; padding: 0; }
+    :root { color-scheme: light !important; } /* also over a forced dark */
+    main { display: block; padding: 0; padding-inline-end: 6px; } /* room for the .note shadow */
     pre { white-space: pre-wrap; }
     .scroll { mask-image: none; }
+    .bar, .tag, .note, .stats, .code { print-color-adjust: exact; }
     :is(.note, .stats, pre, tr) { break-inside: avoid; }
   }
 }

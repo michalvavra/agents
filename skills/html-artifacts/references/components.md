@@ -135,7 +135,7 @@ Status of a list of tasks or review criteria. Used by code reviews and technical
 .checklist {
   list-style: none;
   padding: 0;
-  & .tag:first-child { min-inline-size: 4.5em; text-align: center; margin-inline-end: 0.4em; }
+  & .tag:first-child { min-inline-size: 4.5em; margin-inline-end: 0.4em; }
 }
 ```
 
@@ -158,16 +158,16 @@ The default for flowcharts, sequence and state diagrams. Rules and markup are in
   --pele-bg: var(--paper);
   --pele-fg: var(--ink);
   --pele-muted: var(--muted);
-  --pele-line: var(--muted);
-  --pele-surface: var(--surface);
+  --pele-line: var(--ink);
+  --pele-surface: var(--paper);
   --pele-surface-alt: var(--line);
-  --pele-border: var(--border);
+  --pele-border: var(--ink);
   --pele-accent: var(--blue);
   --pele-critical: var(--red);
   --pele-error: var(--red);
   --pele-font: var(--sans);
   --pele-font-mono: var(--mono);
-  --pele-radius: var(--radius);
+  --pele-radius: 0px;
   & .pele-node:is(.ok, .warn, .bad, .info) > :not(text) { stroke: var(--tone); stroke-width: 2; }
 }
 ```
@@ -202,9 +202,9 @@ For layouts Mermaid can't express. Boxes and arrows as inline SVG, for architect
   <div class="scroll">
     <svg class="diagram" width="560" viewBox="0 0 560 120" role="img" aria-label="API sends orders to a queue, a worker calls the tax service">
       <defs><marker id="arrow" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0 0 10 5 0 10z"/></marker></defs>
-      <rect class="node" x="10" y="40" width="120" height="44" rx="3"/><text x="70" y="67">API</text>
-      <rect class="node hl" x="220" y="40" width="120" height="44" rx="3"/><text x="280" y="67">Queue</text>
-      <rect class="node" x="430" y="40" width="120" height="44" rx="3"/><text x="490" y="67">Tax worker</text>
+      <rect class="node" x="10" y="40" width="120" height="44"/><text x="70" y="67">API</text>
+      <rect class="node hl" x="220" y="40" width="120" height="44"/><text x="280" y="67">Queue</text>
+      <rect class="node" x="430" y="40" width="120" height="44"/><text x="490" y="67">Tax worker</text>
       <path class="edge" d="M130 62H220" marker-end="url(#arrow)"/>
       <path class="edge" d="M340 62H430" marker-end="url(#arrow)"/>
     </svg>
@@ -217,12 +217,12 @@ For layouts Mermaid can't express. Boxes and arrows as inline SVG, for architect
 .diagram {
   min-inline-size: var(--diagram-min, 30rem); /* scroll below this on phones */
   block-size: auto;
-  & .node { fill: var(--surface); stroke: var(--border); }
+  & .node { fill: var(--paper); stroke: var(--ink); }
   & .node.hl { stroke: var(--blue); stroke-width: 2; }
   & .node.bad { stroke: var(--red); stroke-width: 2; }
-  & .edge { fill: none; stroke: var(--muted); stroke-width: 1.5; }
+  & .edge { fill: none; stroke: var(--ink); stroke-width: 1.5; }
   & .edge.dashed { stroke-dasharray: 5 4; }
-  & .head { fill: var(--muted); }
+  & .head { fill: var(--ink); }
   & text { fill: var(--ink); font: 14px var(--sans); text-anchor: middle; }
 }
 ```
